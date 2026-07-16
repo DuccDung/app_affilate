@@ -1,0 +1,65 @@
+export const tokens = {
+  color: {
+    primary: '#ed1530',
+    primaryDark: '#c91027',
+    primarySoft: '#ffe6ea',
+    accent: '#0ea5a4',
+    accentSoft: '#d9fbf8',
+    warning: '#b7791f',
+    warningSoft: '#fff7df',
+    success: '#0f9f6e',
+    successSoft: '#e5f8f0',
+    danger: '#dc2626',
+    dangerSoft: '#fee2e2',
+    ink: '#0f172a',
+    text: '#1f2937',
+    muted: '#6b7280',
+    subtle: '#f4f6fb',
+    panel: '#ffffff',
+    border: '#e6e8ef',
+    line: '#f0f1f5',
+  },
+  space: {
+    xs: 4,
+    sm: 8,
+    md: 12,
+    lg: 16,
+    xl: 20,
+    xxl: 28,
+  },
+  radius: {
+    sm: 8,
+    md: 10,
+    lg: 14,
+  },
+  font: {
+    title: 24,
+    h2: 20,
+    h3: 16,
+    body: 14,
+    small: 12,
+  },
+  shadow: {
+    card: {
+      shadowColor: '#111827',
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 3,
+    },
+  },
+};
+
+export const statusColors = {
+  approved: [tokens.color.successSoft, tokens.color.success],
+  completed: [tokens.color.successSoft, tokens.color.success],
+  success: [tokens.color.successSoft, tokens.color.success],
+  claimed: [tokens.color.successSoft, tokens.color.success],
+  pending: [tokens.color.warningSoft, tokens.color.warning],
+  in_progress: [tokens.color.warningSoft, tokens.color.warning],
+  rejected: [tokens.color.dangerSoft, tokens.color.danger],
+  failed: [tokens.color.dangerSoft, tokens.color.danger],
+  unread: [tokens.color.primarySoft, tokens.color.primary],
+  default: [tokens.color.subtle, tokens.color.muted],
+};
+
