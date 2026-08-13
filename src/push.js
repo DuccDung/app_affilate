@@ -23,8 +23,8 @@ export async function getExpoPushToken() {
   }
 
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('hoan-tien', {
-      name: 'Hoàn Tiền Mua Hàng',
+    await Notifications.setNotificationChannelAsync('diem-thuong', {
+      name: 'Điểm Thưởng Mua Hàng',
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#ed1530',

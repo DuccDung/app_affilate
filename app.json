@@ -1,36 +1,47 @@
 {
   "expo": {
-    "name": "App_affilate",
+    "name": "Điểm Thưởng Mua Hàng",
     "slug": "App_affilate",
-    "version": "1.0.0",
+    "version": "1.0.5",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/brand-logo.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/brand-logo.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "vn.hoantienmuahang.app",
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "buildNumber": "7",
       "config": {
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSExceptionDomains": {
+            "hoantienmuahang.vn": {
+              "NSExceptionAllowsInsecureHTTPLoads": true,
+              "NSIncludesSubdomains": true
+            }
+          }
+        }
       }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.png",
+        "foregroundImage": "./assets/brand-logo.png",
         "backgroundColor": "#ffffff"
       },
+      "versionCode": 3,
       "edgeToEdgeEnabled": true
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/brand-logo.png"
     },
     "plugins": [
       "expo-font",
@@ -39,7 +50,7 @@
         "expo-notifications",
         {
           "color": "#ed1530",
-          "defaultChannel": "hoan-tien"
+          "defaultChannel": "diem-thuong"
         }
       ]
     ],

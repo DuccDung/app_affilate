@@ -2,6 +2,7 @@
 import {
   ActivityIndicator,
   Image,
+  ImageBackground,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -12,9 +13,11 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as Clipboard from 'expo-clipboard';
 import { Feather } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import { api, ApiError } from './api';
@@ -40,9 +43,7 @@ import {
   compact,
   dateTime,
   isHttpUrl,
-  isValidPhone,
-  money,
-  normalizePhone,
+  points,
   payloadData,
   percent,
   readItems,
@@ -50,18 +51,92 @@ import {
   safeJson,
 } from './format';
 
+const HOME_BACKGROUND = require('../assets/rewards-home.png');
+const AUTH_BACKGROUND = require('../assets/auth_bg.png');
+const WITHDRAWAL_WEBVIEW_URL = 'https://qbot.vn/apps/doidiem';
+const WITHDRAWAL_ALLOWED_ORIGIN = 'https://qbot.vn';
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_PATTERN = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/;
+
+const LOCAL_POLICIES = {
+  'chinh-sach-bao-mat': {
+    title: 'Chính sách quyền riêng tư',
+    updated_at: '2026-07-23',
+    content: `
+      <h2>1. Dữ liệu chúng tôi thu thập</h2>
+      <p>Ứng dụng yêu cầu địa chỉ email để tạo, xác thực, đăng nhập, khôi phục và bảo vệ tài khoản. Tên hiển thị là không bắt buộc.</p>
+      <p>Ứng dụng xử lý liên kết sản phẩm do bạn nhập, mã đơn hàng, trạng thái đơn, số điểm, lịch sử điểm, quà đã chọn, yêu cầu đổi quà, nhật ký bảo mật và thông tin thiết bị cần thiết để vận hành dịch vụ.</p>
+      <p>Nếu bạn đồng ý nhận thông báo, ứng dụng lưu mã push của thiết bị. Bạn có thể từ chối hoặc tắt quyền này bất cứ lúc nào mà không mất quyền sử dụng các tính năng khác.</p>
+      <p>Ứng dụng không yêu cầu số điện thoại khi đăng ký, không truy cập danh bạ và không thu thập tài khoản ngân hàng hoặc ví điện tử.</p>
+      <h2>2. Mục đích sử dụng</h2>
+      <p>Dữ liệu được dùng để quản lý tài khoản; tạo liên kết mua sắm; ghi nhận, đối soát đơn và điểm; xử lý đổi quà; gửi thông báo; hỗ trợ người dùng; phòng chống gian lận và bảo vệ hệ thống.</p>
+      <h2>3. Chia sẻ và bảo vệ dữ liệu</h2>
+      <p>Thông tin chỉ được chia sẻ với đơn vị vận hành hạ tầng, nhà cung cấp thông báo và đối tác thương mại điện tử khi cần thiết để cung cấp dịch vụ, hoặc khi pháp luật yêu cầu. Chúng tôi không bán dữ liệu cá nhân.</p>
+      <h2>4. Lưu giữ và xóa dữ liệu</h2>
+      <p>Dữ liệu được lưu trong thời gian tài khoản hoạt động và trong thời hạn cần thiết để giải quyết giao dịch, gian lận hoặc nghĩa vụ pháp lý. Bạn có thể gửi yêu cầu xóa tài khoản ngay trong ứng dụng. Khi xóa, điểm chưa sử dụng sẽ bị hủy và dữ liệu sẽ được xóa hoặc ẩn danh, trừ phần phải lưu theo pháp luật.</p>
+      <h2>5. Liên hệ</h2>
+      <p>Email hỗ trợ: hotro@hoantienmuahang.vn</p>
+    `,
+  },
+  'dieu-khoan-su-dung': {
+    title: 'Điều khoản sử dụng',
+    updated_at: '2026-07-23',
+    content: `
+      <h2>1. Dịch vụ điểm thưởng</h2>
+      <p>Ứng dụng giúp người dùng tạo liên kết mua sắm, theo dõi đơn đủ điều kiện, nhận điểm thưởng và dùng điểm để đổi quà trong chương trình.</p>
+      <h2>2. Bản chất của điểm</h2>
+      <p>Điểm không phải tiền, không có giá trị tiền mặt, không thể rút, chuyển nhượng, mua bán hoặc quy đổi thành tài sản tài chính. Điểm chỉ được sử dụng để đổi những quà tặng đang được công bố trong ứng dụng.</p>
+      <h2>3. Ghi nhận điểm</h2>
+      <p>Điểm dự kiến có thể thay đổi sau khi sàn thương mại điện tử đối soát. Đơn bị hủy, hoàn trả, không được ghi nhận hoặc vi phạm điều kiện chương trình sẽ không được cộng điểm.</p>
+      <h2>4. Đổi quà</h2>
+      <p>Quà tặng phụ thuộc vào số lượng, thời gian và điều kiện hiển thị tại thời điểm đổi. Yêu cầu chỉ được chấp nhận khi tài khoản đủ điểm và quà còn khả dụng. Điểm tương ứng sẽ được trừ khi yêu cầu được hệ thống ghi nhận.</p>
+      <h2>5. Tài khoản</h2>
+      <p>Người dùng chịu trách nhiệm bảo vệ thông tin đăng nhập và không được tạo nhiều tài khoản để gian lận điểm. Bạn có thể yêu cầu xóa tài khoản trong ứng dụng; điểm còn lại sẽ bị hủy khi tài khoản được xóa.</p>
+      <h2>6. Liên hệ</h2>
+      <p>Email hỗ trợ: hotro@hoantienmuahang.vn</p>
+    `,
+  },
+};
+
+LOCAL_POLICIES['dieu-khoan-dich-vu'] = LOCAL_POLICIES['dieu-khoan-su-dung'];
+
+const BASIC_GIFTS = [
+  {
+    id: 'sample-notebook',
+    name: 'Sổ tay điểm thưởng',
+    description: 'Sổ tay nhỏ gọn dùng hằng ngày.',
+    points_required: 5000,
+    icon: 'book-open',
+    placeholder: true,
+  },
+  {
+    id: 'sample-tote-bag',
+    name: 'Túi vải mua sắm',
+    description: 'Túi vải tái sử dụng, phù hợp khi đi mua sắm.',
+    points_required: 10000,
+    icon: 'shopping-bag',
+    placeholder: true,
+  },
+  {
+    id: 'sample-bottle',
+    name: 'Bình nước cá nhân',
+    description: 'Bình nước tiện dụng dành cho học tập và làm việc.',
+    points_required: 15000,
+    icon: 'coffee',
+    placeholder: true,
+  },
+];
 
 const NAV_ITEMS = [
   { key: 'home', label: 'Tổng quan', icon: 'home' },
   { key: 'account', label: 'Tài khoản', icon: 'user' },
   { key: 'orders', label: 'Đơn hàng', icon: 'package' },
-  { key: 'withdrawals', label: 'Rút tiền', icon: 'credit-card' },
+  { key: 'gifts', label: 'Đổi quà', icon: 'gift' },
   { key: 'notifications', label: 'Thông báo', icon: 'bell' },
   { key: 'tasks', label: 'Nhiệm vụ', icon: 'gift' },
   { key: 'referrals', label: 'Giới thiệu', icon: 'share-2' },
-  { key: 'balance', label: 'Biến động ví', icon: 'activity' },
+  { key: 'balance', label: 'Lịch sử điểm', icon: 'activity' },
   { key: 'logs', label: 'Nhật ký', icon: 'clock' },
   { key: 'security', label: 'Bảo mật', icon: 'shield' },
   { key: 'sessions', label: 'Phiên', icon: 'monitor' },
@@ -71,13 +146,21 @@ const NAV_ITEMS = [
 
 const CHAT_COMMANDS = [
   { command: '/huongdan', label: 'Hướng dẫn', description: 'xem hướng dẫn sử dụng', screen: 'home', icon: 'book-open' },
-  { command: '/sodu', label: 'Số dư', description: 'xem số dư ví', screen: 'account', icon: 'credit-card' },
-  { command: '/donhang', label: 'Đơn hàng', description: 'xem đơn hoàn tiền', screen: 'orders', icon: 'package' },
+  { command: '/taikhoan', label: 'Tài khoản', description: 'xem hồ sơ và tổng điểm', screen: 'account', icon: 'user' },
+  { command: '/sodiem', label: 'Số điểm', description: 'xem tổng điểm thưởng', screen: 'account', icon: 'star' },
+  { command: '/donhang', label: 'Đơn hàng', description: 'xem đơn tích điểm', screen: 'orders', icon: 'package' },
   { command: '/thongbao', label: 'Thông báo', description: 'xem thông báo chưa đọc', screen: 'notifications', icon: 'inbox' },
   { command: '/doctatca', label: 'Đọc tất cả', description: 'đánh dấu tất cả thông báo đã đọc', screen: 'notifications', icon: 'check-circle' },
-  { command: '/lichsurut', label: 'Lịch sử rút', description: 'xem lịch sử rút tiền', screen: 'withdrawals', icon: 'clock' },
-  { command: '/ruttien', label: 'Rút tiền', description: 'tạo yêu cầu rút tiền từng bước', screen: 'withdrawals', icon: 'send' },
-  { command: '/capnhat', label: 'Cập nhật hồ sơ', description: 'cập nhật họ tên và số điện thoại', screen: 'account', icon: 'user' },
+  { command: '/doiqua', label: 'Đổi quà', description: 'xem quà và dùng điểm để đổi', screen: 'gifts', icon: 'gift' },
+  { command: '/nhiemvu', label: 'Nhiệm vụ', description: 'xem nhiệm vụ nhận thưởng', screen: 'tasks', icon: 'gift' },
+  { command: '/gioithieu', label: 'Giới thiệu', description: 'xem mã và điểm giới thiệu', screen: 'referrals', icon: 'share-2' },
+  { command: '/lichsudiem', label: 'Lịch sử điểm', description: 'xem lịch sử cộng trừ điểm', screen: 'balance', icon: 'activity' },
+  { command: '/nhatky', label: 'Nhật ký', description: 'xem nhật ký hoạt động', screen: 'logs', icon: 'clock' },
+  { command: '/baomat', label: 'Bảo mật', description: 'xem trạng thái bảo mật', screen: 'security', icon: 'shield' },
+  { command: '/phien', label: 'Phiên', description: 'xem phiên đăng nhập', screen: 'sessions', icon: 'monitor' },
+  { command: '/thietbi', label: 'Thiết bị', description: 'xem thiết bị nhận push', screen: 'devices', icon: 'smartphone' },
+  { command: '/chinhsach', label: 'Chính sách', description: 'xem trang chính sách', screen: 'pages', icon: 'file-text' },
+  { command: '/capnhat', label: 'Cập nhật hồ sơ', description: 'cập nhật tên hiển thị không bắt buộc', screen: 'account', icon: 'user' },
   { command: '/doimatkhau', label: 'Đổi mật khẩu', description: 'đổi mật khẩu tài khoản', screen: 'account', icon: 'lock' },
   { command: '/xoataikhoan', label: 'Xóa tài khoản', description: 'tự xóa tài khoản nếu hệ thống cho phép', screen: 'account', icon: 'trash-2' },
   { command: '/xoachat', label: 'Xóa chat', description: 'xóa nội dung chat hiện tại', screen: 'home', icon: 'trash' },
@@ -86,20 +169,20 @@ const CHAT_COMMANDS = [
 
 const QUICK_ACTIONS = [
   { key: 'home', label: 'Hướng dẫn', icon: 'book-open' },
-  { key: 'account', label: 'Số dư', icon: 'credit-card' },
+  { key: 'account', label: 'Số điểm', icon: 'star' },
   { key: 'orders', label: 'Đơn hàng', icon: 'package' },
-  { key: 'withdrawals', label: 'Rút tiền', icon: 'credit-card' },
+  { key: 'gifts', label: 'Đổi quà', icon: 'gift' },
 ];
 
 const SCREEN_COMMANDS = {
   home: '/huongdan',
-  account: '/sodu',
+  account: '/sodiem',
   orders: '/donhang',
-  withdrawals: '/ruttien',
+  gifts: '/doiqua',
   notifications: '/thongbao',
   tasks: '/nhiemvu',
   referrals: '/gioithieu',
-  balance: '/sodu',
+  balance: '/lichsudiem',
   logs: '/nhatky',
   security: '/baomat',
   sessions: '/phien',
@@ -108,11 +191,9 @@ const SCREEN_COMMANDS = {
 };
 
 const initialAuthForm = {
-  email: 'test1@gmail.com',
+  email: '',
   password: '',
   passwordConfirmation: '',
-  name: '',
-  phone: '',
   referralCode: '',
   otpCode: '',
   emailOtpCode: '',
@@ -146,6 +227,31 @@ function sanitizeQuery(query) {
   return Object.fromEntries(
     Object.entries(query).filter(([, value]) => value !== undefined && value !== null && value !== '')
   );
+}
+
+function getPointBalance(account = {}) {
+  const wallet = account.wallet || {};
+  return Number(wallet.points ?? wallet.balance ?? account.points ?? account.balance ?? account.user?.points ?? account.user?.balance ?? 0);
+}
+
+function getGiftPointCost(gift = {}) {
+  return Number(gift.points_required ?? gift.required_points ?? gift.point_cost ?? gift.points ?? gift.price ?? 0);
+}
+
+function getGiftTitle(gift = {}) {
+  return compact(gift.name || gift.title, 'Quà tặng');
+}
+
+function botPoints(value) {
+  return points(value).replace(/\s*điểm$/i, 'đ');
+}
+
+function isAllowedWithdrawalUrl(url = '') {
+  try {
+    return new URL(url).origin === WITHDRAWAL_ALLOWED_ORIGIN;
+  } catch {
+    return false;
+  }
 }
 
 function useApiResource(loader, deps, onUnauthorized) {
@@ -197,10 +303,12 @@ export default function AppRoot() {
   const [authContext, setAuthContext] = useState({});
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [pageViewer, setPageViewer] = useState(null);
+  const [websiteViewer, setWebsiteViewer] = useState(null);
   const [globalMessage, setGlobalMessage] = useState({ type: '', text: '' });
   const [composerText, setComposerText] = useState('');
   const [composerBusy, setComposerBusy] = useState(false);
   const [composerCashback, setComposerCashback] = useState(null);
+  const [entryMode, setEntryMode] = useState('home');
 
   useEffect(() => {
     let alive = true;
@@ -215,6 +323,7 @@ export default function AppRoot() {
         setConfig(configPayload ? payloadData(configPayload) : null);
         if (savedSession?.token) {
           setSession(savedSession);
+          setEntryMode('chat');
         }
       } finally {
         if (alive) setBooting(false);
@@ -231,6 +340,7 @@ export default function AppRoot() {
     await clearSession();
     setSession(null);
     setActiveScreen('home');
+    setEntryMode('auth');
     setGlobalMessage({
       type: 'error',
       text: 'Phiên đăng nhập đã hết hạn hoặc token không hợp lệ. Vui lòng đăng nhập lại.',
@@ -247,6 +357,25 @@ export default function AppRoot() {
     setAuthContext({});
     setAuthMessage({ type: '', text: '' });
     setGlobalMessage({ type: 'success', text: 'Đăng nhập thành công.' });
+    setEntryMode('chat');
+
+    setTimeout(async () => {
+      try {
+        const pushToken = await registerPushDevice(nextSession.token);
+        const sessionWithPush = { ...nextSession, pushToken };
+        setSession((current) => {
+          if (!current || current.token !== nextSession.token) return current;
+          return sessionWithPush;
+        });
+        await saveSession(sessionWithPush);
+        setGlobalMessage({ type: 'success', text: 'Đã đăng ký thông báo đẩy.' });
+      } catch (error) {
+        setGlobalMessage({
+          type: 'info',
+          text: `Chưa đăng ký được thông báo đẩy: ${getErrorMessage(error)}`,
+        });
+      }
+    }, 700);
   }, []);
 
   const updateSession = useCallback(async (patch) => {
@@ -265,6 +394,7 @@ export default function AppRoot() {
     await clearSession();
     setSession(null);
     setActiveScreen('home');
+    setEntryMode('home');
     setGlobalMessage({ type: '', text: '' });
   }, [session]);
 
@@ -313,7 +443,7 @@ export default function AppRoot() {
       const payload = await api.cashback.link(session.token, { url: value });
       setComposerCashback(payload);
       setComposerText('');
-      setGlobalMessage({ type: 'success', text: 'Đã tạo link hoàn tiền.' });
+      setGlobalMessage({ type: 'success', text: 'Đã tạo link mua sắm tích điểm.' });
     } catch (error) {
       if (error?.status === 401) {
         handleUnauthorized();
@@ -328,7 +458,6 @@ export default function AppRoot() {
   const handleAuthSubmit = async () => {
     setAuthMessage({ type: '', text: '' });
     const email = authForm.email.trim();
-    const phone = normalizePhone(authForm.phone);
 
     if (authMode === 'forgot') {
       if (!EMAIL_PATTERN.test(email)) {
@@ -427,10 +556,6 @@ export default function AppRoot() {
         setAuthMessage({ type: 'error', text: 'Email không hợp lệ.' });
         return;
       }
-      if (phone && !isValidPhone(phone)) {
-        setAuthMessage({ type: 'error', text: 'Số điện thoại không hợp lệ. Vui lòng nhập 9-15 chữ số.' });
-        return;
-      }
       if (!PASSWORD_PATTERN.test(authForm.password)) {
         setAuthMessage({
           type: 'error',
@@ -456,8 +581,6 @@ export default function AppRoot() {
               email,
               password: authForm.password,
               password_confirmation: authForm.passwordConfirmation,
-              name: authForm.name.trim() || undefined,
-              phone: phone || undefined,
               referral_code: authForm.referralCode.trim() || undefined,
               device_name: `Expo ${Platform.OS}`,
             }
@@ -540,14 +663,43 @@ export default function AppRoot() {
     );
   }
 
+  if (websiteViewer) {
+    return (
+      <WebsiteViewer
+        url={websiteViewer.url}
+        title={websiteViewer.title}
+        onClose={() => setWebsiteViewer(null)}
+      />
+    );
+  }
+
   if (booting) {
     return (
       <SafeAreaView style={styles.bootRoot}>
         <StatusBar style="dark" />
-        <BrandMark size={82} />
-        <Text style={styles.bootTitle}>Hoàn Tiền Mua Hàng</Text>
+        <BrandMark size={68} />
+        <Text style={styles.bootTitle}>Điểm Thưởng Mua Hàng</Text>
         <LoadingState label="Đang khởi động ứng dụng..." />
       </SafeAreaView>
+    );
+  }
+
+  if (entryMode === 'home') {
+    return (
+      <LandingScreen
+        session={session}
+        onLogin={() => {
+          setAuthMode('login');
+          setAuthMessage({ type: '', text: '' });
+          setEntryMode(session?.token ? 'chat' : 'auth');
+        }}
+        onRegister={() => {
+          setAuthMode('register');
+          setAuthMessage({ type: '', text: '' });
+          setEntryMode('auth');
+        }}
+        onEnterChat={() => setEntryMode(session?.token ? 'chat' : 'auth')}
+      />
     );
   }
 
@@ -580,15 +732,131 @@ export default function AppRoot() {
       onLogout={handleLogout}
       onUnauthorized={handleUnauthorized}
       onOpenPolicy={(slug, title) => setPageViewer({ slug, title })}
+      onOpenWebsite={(url, title) => setWebsiteViewer({ url, title })}
     />
   );
 }
 
-function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
+function LandingScreen({ session, onLogin, onRegister, onEnterChat }) {
+  const { width, height } = useWindowDimensions();
+  const loggedIn = !!session?.token;
+  const tiny = width < 360;
+  const compact = width < 390;
+  const wide = width >= 600;
+  const short = height < 720;
+  const side = tiny ? 12 : compact ? 14 : wide ? 34 : 16;
+  const contentWidth = wide ? Math.min(560, width - side * 2) : width - side * 2;
+  const heroWidth = wide ? Math.min(420, contentWidth * 0.76) : Math.min(contentWidth * 0.86, 360);
+  const titleSize = tiny ? 23 : compact ? 26 : wide ? 34 : 29;
+  const titleLineHeight = tiny ? 30 : compact ? 33 : wide ? 42 : 36;
+
+  return (
+    <View style={styles.landingRoot}>
+      <StatusBar style="dark" backgroundColor="#fff" translucent={false} />
+      <ImageBackground
+        source={HOME_BACKGROUND}
+        style={styles.landingBackground}
+        imageStyle={styles.landingBackgroundImage}
+        resizeMode="cover"
+      >
+        <SafeAreaView style={styles.landingSafe}>
+          <ScrollView
+            style={styles.landingScroll}
+            contentContainerStyle={[
+              styles.landingContent,
+              {
+                width: contentWidth,
+                minHeight: height,
+                paddingTop: short ? 16 : compact ? 20 : 26,
+                paddingBottom: compact ? 30 : 38,
+              },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.landingLogoBlock}>
+              <BrandMark size={compact ? 50 : 58} />
+              <View style={styles.landingBrandTextBlock}>
+                <Text style={[styles.landingBrandRed, styles.landingIntroBrandRed]}>điểm thưởng</Text>
+                <Text style={[styles.landingBrandDark, styles.landingIntroBrandDark]}>mua hàng</Text>
+              </View>
+            </View>
+
+            <View style={[styles.landingHeroCopy, { width: heroWidth }]}>
+              <Text style={[styles.landingTitle, { fontSize: titleSize, lineHeight: titleLineHeight }]}>
+                Mua sắm như bình thường, tích{' '}
+                <Text style={styles.landingTitleRed}>điểm đổi quà</Text>
+              </Text>
+              <Text style={styles.landingSubtitle}>
+                Dán link sản phẩm, nhận điểm sau khi đơn được duyệt và dùng điểm để đổi quà.
+              </Text>
+            </View>
+
+            <View style={styles.landingAuthCard}>
+              <Text style={styles.landingAuthTitle}>Bắt đầu với tài khoản của bạn</Text>
+              <Text style={styles.landingAuthText}>
+                Đăng ký bằng email để lưu đơn tích điểm, theo dõi tổng điểm và nhận thông báo cập nhật.
+              </Text>
+              <View style={[styles.landingAuthActions, compact && styles.landingAuthActionsCompact]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Đăng ký miễn phí"
+                  onPress={onRegister}
+                  style={({ pressed }) => [styles.landingPrimaryCta, pressed && styles.pressed]}
+                >
+                  <Feather name="user-plus" size={18} color="#fff" />
+                  <Text style={styles.landingPrimaryCtaText}>Đăng ký miễn phí</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={loggedIn ? 'Vào trợ lý tích điểm' : 'Đăng nhập'}
+                  onPress={loggedIn ? onEnterChat : onLogin}
+                  style={({ pressed }) => [styles.landingSecondaryCta, pressed && styles.pressed]}
+                >
+                  <Feather name={loggedIn ? 'message-circle' : 'log-in'} size={18} color={tokens.color.primary} />
+                  <Text style={styles.landingSecondaryCtaText}>{loggedIn ? 'Vào bot' : 'Đăng nhập'}</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={[styles.landingBenefits, compact && styles.landingBenefitsCompact]}>
+              <LandingBenefit compact={compact} icon="link" title="Dán link" text="Gửi link sản phẩm Shopee hoặc TikTok Shop." />
+              <LandingBenefit compact={compact} icon="search" title="Tích điểm" text="Theo dõi điểm dự kiến từ từng đơn hàng." />
+              <LandingBenefit compact={compact} icon="gift" title="Đổi quà" text="Dùng điểm thưởng để nhận quà trong chương trình." />
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </ImageBackground>
+    </View>
+  );
+}
+
+function LandingBenefit({ icon, title, text, compact = false }) {
+  return (
+    <View style={[styles.landingBenefit, compact && styles.landingBenefitCompact]}>
+      <View style={[styles.landingBenefitIcon, compact && styles.landingBenefitIconCompact]}>
+        <Feather name={icon} size={compact ? 18 : 20} color={tokens.color.primary} />
+      </View>
+      <View style={styles.landingBenefitCopy}>
+        <Text style={[styles.landingBenefitTitle, compact && styles.landingBenefitTitleCompact]} numberOfLines={1}>{title}</Text>
+        <Text style={[styles.landingBenefitText, compact && styles.landingBenefitTextCompact]} numberOfLines={2}>{text}</Text>
+      </View>
+    </View>
+  );
+}
+
+function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy, onOpenWebsite }) {
   const [messages, setMessages] = useState(() => makeInitialChatMessages(session.email));
   const [composer, setComposer] = useState('');
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [withdrawalOpen, setWithdrawalOpen] = useState(false);
+  const [accountDeletionOpen, setAccountDeletionOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deletePasswordVisible, setDeletePasswordVisible] = useState(false);
   const scrollRef = React.useRef(null);
 
   useEffect(() => {
@@ -613,6 +881,49 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
   const resetChat = useCallback(() => {
     setMessages(makeInitialChatMessages(session.email));
   }, [session.email]);
+
+  const openAccountDeletion = useCallback(() => {
+    setDeletePassword('');
+    setDeleteConfirm('');
+    setDeleteError('');
+    setDeletePasswordVisible(false);
+    setAccountDeletionOpen(true);
+  }, []);
+
+  const cancelAccountDeletion = useCallback(() => {
+    if (deleteBusy) return;
+    setAccountDeletionOpen(false);
+    setDeletePassword('');
+    setDeleteConfirm('');
+    setDeleteError('');
+    setDeletePasswordVisible(false);
+  }, [deleteBusy]);
+
+  const submitAccountDeletion = useCallback(async () => {
+    if (!deletePassword || deleteConfirm !== 'XOA' || deleteBusy) return;
+
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await api.account.delete(session.token, {
+        confirm: deleteConfirm,
+        password: deletePassword,
+      });
+      setAccountDeletionOpen(false);
+      setDeletePassword('');
+      setDeleteConfirm('');
+      await onLogout();
+    } catch (error) {
+      if (error?.status === 401) {
+        setAccountDeletionOpen(false);
+        await onUnauthorized();
+        return;
+      }
+      setDeleteError(getErrorMessage(error));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }, [deleteBusy, deleteConfirm, deletePassword, onLogout, onUnauthorized, session.token]);
 
   const runApi = useCallback(
     async (action, onSuccess) => {
@@ -641,7 +952,7 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
       const lower = value.toLowerCase();
       const command = lower.split(/\s+/)[0];
 
-      if (!options.skipUserBubble && command !== '/xoachat') {
+      if (!options.skipUserBubble && command !== '/xoachat' && command !== '/doiqua') {
         appendMessages({ from: 'user', kind: 'text', text: value });
       }
 
@@ -659,7 +970,7 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
           appendMessages({ from: 'bot', kind: 'guide' });
           return;
         case '/taikhoan':
-        case '/sodu':
+        case '/sodiem':
           await runApi(
             () => api.account.get(session.token),
             (payload) => appendMessages({ from: 'bot', kind: 'account', payload })
@@ -671,12 +982,8 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
             (payload) => appendMessages({ from: 'bot', kind: 'orders', payload })
           );
           return;
-        case '/ruttien':
-        case '/lichsurut':
-          await runApi(
-            () => api.withdrawals.list(session.token, { per_page: 20 }),
-            (payload) => appendMessages({ from: 'bot', kind: 'withdrawals', payload, config })
-          );
+        case '/doiqua':
+          setWithdrawalOpen(true);
           return;
         case '/thongbao':
           await runApi(
@@ -702,23 +1009,55 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
             (payload) => appendMessages({ from: 'bot', kind: 'referrals', payload })
           );
           return;
+        case '/lichsudiem':
+          await runApi(
+            () => api.pointLogs.list(session.token, { per_page: 20 }),
+            (payload) => appendMessages({ from: 'bot', kind: 'balanceLogs', payload })
+          );
+          return;
+        case '/nhatky':
+          await runApi(
+            () => api.logs.list(session.token, { per_page: 20 }),
+            (payload) => appendMessages({ from: 'bot', kind: 'activityLogs', payload })
+          );
+          return;
         case '/baomat':
           await runApi(
             () => api.security.get(session.token),
             (payload) => appendMessages({ from: 'bot', kind: 'security', payload })
           );
           return;
-        case '/chinhsach':
+        case '/phien':
           await runApi(
-            () => api.pages.list(),
-            (payload) => appendMessages({ from: 'bot', kind: 'pages', payload })
+            () => api.sessions.list(session.token),
+            (payload) => appendMessages({ from: 'bot', kind: 'sessions', payload })
           );
+          return;
+        case '/thietbi':
+          await runApi(
+            () => api.devices.list(session.token),
+            (payload) => appendMessages({ from: 'bot', kind: 'devices', payload })
+          );
+          return;
+        case '/chinhsach':
+          appendMessages({
+            from: 'bot',
+            kind: 'pages',
+            payload: {
+              data: {
+                items: [
+                  { slug: 'chinh-sach-bao-mat', title: 'Chính sách quyền riêng tư' },
+                  { slug: 'dieu-khoan-su-dung', title: 'Điều khoản sử dụng' },
+                ],
+              },
+            },
+          });
           return;
         case '/capnhat':
           appendMessages({
             from: 'bot',
             kind: 'text',
-            text: 'Để cập nhật hồ sơ, dùng cú pháp /capnhat Họ tên|Số điện thoại trên hệ thống web hoặc liên hệ hỗ trợ nếu tài khoản cần xác minh.',
+            text: 'Tên hiển thị là thông tin không bắt buộc. Bạn có thể cập nhật tại mục Tài khoản.',
           });
           return;
         case '/doimatkhau':
@@ -729,17 +1068,36 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
           });
           return;
         case '/xoataikhoan':
+          if (config?.features?.self_delete_enabled === false) {
+            appendMessages({
+              from: 'bot',
+              kind: 'error',
+              text: 'Hệ thống hiện chưa mở chức năng tự xóa tài khoản.',
+            });
+            return;
+          }
+          openAccountDeletion();
           appendMessages({
             from: 'bot',
             kind: 'text',
-            text: 'Yêu cầu xóa tài khoản chỉ thực hiện khi server cho phép và số dư bằng 0. Vui lòng liên hệ hỗ trợ để xác nhận.',
+            text: 'Vui lòng nhập mật khẩu hiện tại và chữ XOA trong biểu mẫu xác nhận. Không gửi mật khẩu vào nội dung chat.',
           });
+          return;
+        case '/ok':
+          appendMessages({
+            from: 'bot',
+            kind: 'text',
+            text: 'Để xóa tài khoản an toàn, dùng lệnh /xoataikhoan và xác nhận trong biểu mẫu bảo mật.',
+          });
+          return;
+        case '/huy':
+          appendMessages({ from: 'bot', kind: 'text', text: 'Không có thao tác nào đang chờ xác nhận.' });
           return;
         case '/hotro':
           appendMessages({
             from: 'bot',
             kind: 'text',
-            text: 'Hỗ trợ: hãy gửi nội dung cần xử lý hoặc truy cập hoantienmuahang.vn để được hướng dẫn chi tiết.',
+            text: 'Hỗ trợ: bạn có thể gửi nội dung cần xử lý tại nhóm Zalo https://zalo.me/g/5lqqyvfhem7kgbrjxk7k hoặc liên hệ 0375823061.',
           });
           return;
         case '/xoachat':
@@ -756,7 +1114,7 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
           });
       }
     },
-    [appendMessages, busy, config, onLogout, resetChat, runApi, session.token]
+    [appendMessages, busy, config, onLogout, openAccountDeletion, resetChat, runApi, session.token]
   );
 
   const submitComposer = useCallback(() => {
@@ -765,6 +1123,46 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
     setComposer('');
     executeCommand(value);
   }, [composer, executeCommand]);
+
+  const pasteComposer = useCallback(async () => {
+    try {
+      const text = await Clipboard.getStringAsync();
+      if (text?.trim()) {
+        setComposer(text.trim());
+      }
+    } catch {
+      appendMessages({ from: 'bot', kind: 'error', text: 'Không đọc được nội dung đã sao chép.' });
+    }
+  }, [appendMessages]);
+
+  const submitGiftRedemption = useCallback(
+    async (gift) => {
+      if (!gift?.id || busy) return;
+      appendMessages({
+        from: 'user',
+        kind: 'text',
+        text: `Đổi quà: ${getGiftTitle(gift)} (${points(getGiftPointCost(gift))})`,
+      });
+      setBusy(true);
+      try {
+        const payload = await api.gifts.redeem(session.token, gift.id);
+        appendMessages({
+          from: 'bot',
+          kind: 'success',
+          text: payload?.message || 'Đã gửi yêu cầu đổi quà. Bạn có thể theo dõi trạng thái trong mục Đổi quà.',
+        });
+      } catch (error) {
+        if (error?.status === 401) {
+          onUnauthorized();
+          return;
+        }
+        appendMessages({ from: 'bot', kind: 'error', text: getErrorMessage(error) });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [appendMessages, busy, onUnauthorized, session.token]
+  );
 
   const runQuickCommand = useCallback(
     (command) => {
@@ -782,13 +1180,13 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
         <View style={styles.botHeaderIdentity}>
           <BrandMark size={42} />
           <View style={styles.botHeaderText}>
-            <Text style={styles.botHeaderTitle} numberOfLines={1}>Bot Hoàn tiền Shope...</Text>
-            <Text style={styles.botHeaderSubtitle} numberOfLines={1}>Đang dùng: {session.email}</Text>
+            <Text style={styles.botHeaderTitle} numberOfLines={1}>Điểm thưởng mua hàng</Text>
+            <Text style={styles.botHeaderSubtitle} numberOfLines={1}>{session.email}</Text>
           </View>
         </View>
         <View style={styles.botHeaderActions}>
           <HeaderAction icon="shield" label="Bảo mật" onPress={() => runQuickCommand('/baomat')} />
-          <HeaderAction framed icon="rotate-ccw" label="Lịch sử rút" onPress={() => runQuickCommand('/lichsurut')} />
+          <HeaderAction framed icon="gift" label="Đổi quà" onPress={() => runQuickCommand('/doiqua')} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Menu"
@@ -800,7 +1198,11 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
         </View>
       </View>
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 48 : 0}
+      >
         <View style={styles.botBody}>
           <ScrollView
             ref={scrollRef}
@@ -814,6 +1216,7 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
                 message={message}
                 onCommand={runQuickCommand}
                 onOpenPolicy={onOpenPolicy}
+                onRedeemGift={submitGiftRedemption}
               />
             ))}
             {busy && <TypingMessage />}
@@ -824,9 +1227,12 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.botQuickRow}>
             {[
               ['Hướng dẫn', '/huongdan', 'book-open'],
-              ['Số dư', '/taikhoan', 'credit-card'],
+              ['Số điểm', '/taikhoan', 'star'],
               ['Đơn hàng', '/donhang', 'package'],
-              ['Rút tiền', '/ruttien', 'inbox'],
+              ['Đổi quà', '/doiqua', 'gift'],
+              ['Thông báo', '/thongbao', 'bell'],
+              ['Nhiệm vụ', '/nhiemvu', 'gift'],
+              ['Giới thiệu', '/gioithieu', 'share-2'],
             ].map(([label, command, icon]) => (
               <Pressable
                 key={command}
@@ -854,7 +1260,15 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
                 onSubmitEditing={submitComposer}
                 style={styles.botComposerInput}
               />
-              <Feather name="clipboard" size={20} color={tokens.color.primary} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dán link"
+                hitSlop={8}
+                onPress={pasteComposer}
+                style={({ pressed }) => [styles.botPasteButton, pressed && styles.pressed]}
+              >
+                <Feather name="clipboard" size={20} color={tokens.color.primary} />
+              </Pressable>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -885,13 +1299,130 @@ function ChatApp({ session, config, onLogout, onUnauthorized, onOpenPolicy }) {
           setMenuOpen(false);
           runQuickCommand('/hotro');
         }}
+        onPrivacy={() => {
+          setMenuOpen(false);
+          onOpenPolicy('chinh-sach-bao-mat', 'Chính sách quyền riêng tư');
+        }}
+        onTerms={() => {
+          setMenuOpen(false);
+          onOpenPolicy('dieu-khoan-su-dung', 'Điều khoản sử dụng');
+        }}
+        onCommand={(command) => {
+          setMenuOpen(false);
+          runQuickCommand(command);
+        }}
         onLogout={async () => {
           setMenuOpen(false);
           await onLogout();
         }}
       />
+      {withdrawalOpen && (
+        <WithdrawalWebView
+          accessToken={session.token}
+          onClose={() => setWithdrawalOpen(false)}
+          onAuthRequired={() => {
+            setWithdrawalOpen(false);
+            onUnauthorized();
+          }}
+        />
+      )}
+      <AccountDeletionModal
+        visible={accountDeletionOpen}
+        password={deletePassword}
+        confirm={deleteConfirm}
+        error={deleteError}
+        busy={deleteBusy}
+        passwordVisible={deletePasswordVisible}
+        onChangePassword={setDeletePassword}
+        onChangeConfirm={setDeleteConfirm}
+        onTogglePassword={() => setDeletePasswordVisible((current) => !current)}
+        onCancel={cancelAccountDeletion}
+        onSubmit={submitAccountDeletion}
+      />
     </View>
     </View>
+  );
+}
+
+function AccountDeletionModal({
+  visible,
+  password,
+  confirm,
+  error,
+  busy,
+  passwordVisible,
+  onChangePassword,
+  onChangeConfirm,
+  onTogglePassword,
+  onCancel,
+  onSubmit,
+}) {
+  return (
+    <Modal transparent visible={visible} animationType="fade" onRequestClose={onCancel}>
+      <KeyboardAvoidingView
+        style={styles.accountDeleteOverlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Hủy xóa tài khoản"
+          style={styles.accountDeleteScrim}
+          disabled={busy}
+          onPress={onCancel}
+        />
+        <ScrollView
+          contentContainerStyle={styles.accountDeleteScrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.accountDeleteCard}>
+            <View style={styles.accountDeleteIcon}>
+              <Feather name="alert-triangle" size={24} color={tokens.color.danger} />
+            </View>
+            <Text style={styles.accountDeleteTitle}>Xóa tài khoản vĩnh viễn?</Text>
+            <Text style={styles.accountDeleteDescription}>
+              Toàn bộ điểm chưa sử dụng sẽ bị hủy. Thao tác này không thể hoàn tác và chỉ thực hiện được khi số dư bằng 0.
+            </Text>
+            {!!error && <Text style={styles.accountDeleteError}>{error}</Text>}
+            <TextField
+              label="Mật khẩu hiện tại"
+              value={password}
+              secureTextEntry={!passwordVisible}
+              right={
+                <PasswordVisibilityButton
+                  visible={passwordVisible}
+                  onPress={onTogglePassword}
+                />
+              }
+              onChangeText={onChangePassword}
+            />
+            <TextField
+              label="Nhập XOA để xác nhận"
+              value={confirm}
+              autoCapitalize="characters"
+              onChangeText={onChangeConfirm}
+            />
+            <View style={styles.accountDeleteActions}>
+              <PrimaryButton
+                title="Hủy"
+                icon="x"
+                variant="ghost"
+                disabled={busy}
+                onPress={onCancel}
+              />
+              <PrimaryButton
+                title="Xóa vĩnh viễn"
+                icon="trash-2"
+                variant="danger"
+                busy={busy}
+                disabled={!password || confirm !== 'XOA'}
+                onPress={onSubmit}
+              />
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
@@ -910,18 +1441,17 @@ function HeaderAction({ icon, label, onPress, framed = false }) {
 
 function makeInitialChatMessages(email) {
   return [
-    { id: 'login-banner', from: 'system', kind: 'text', text: `Đang đăng nhập: ${email}` },
     { id: 'login-success', from: 'bot', kind: 'success', text: 'Đăng nhập thành công!' },
     {
       id: 'login-intro',
       from: 'bot',
       kind: 'success',
-      text: 'Bạn đã đăng nhập thành công. Hãy dán link sản phẩm Shopee hoặc TikTok Shop để tạo link hoàn tiền.',
+      text: 'Bạn đã đăng nhập thành công. Hãy dán link sản phẩm Shopee hoặc TikTok Shop để tạo link mua sắm tích điểm.',
     },
   ];
 }
 
-function ChatMessage({ message, onCommand, onOpenPolicy }) {
+function ChatMessage({ message, onCommand, onOpenPolicy, onRedeemGift }) {
   if (message.from === 'system') {
     return (
       <View style={styles.botLoginBanner}>
@@ -944,7 +1474,12 @@ function ChatMessage({ message, onCommand, onOpenPolicy }) {
     <View style={styles.botMessageRow}>
       <BrandMark size={42} />
       <View style={styles.botBubble}>
-        <BotMessageContent message={message} onCommand={onCommand} onOpenPolicy={onOpenPolicy} />
+        <BotMessageContent
+          message={message}
+          onCommand={onCommand}
+          onOpenPolicy={onOpenPolicy}
+          onRedeemGift={onRedeemGift}
+        />
       </View>
     </View>
   );
@@ -962,18 +1497,22 @@ function TypingMessage() {
   );
 }
 
-function BotMessageContent({ message, onCommand, onOpenPolicy }) {
+function BotMessageContent({ message, onCommand, onOpenPolicy, onRedeemGift }) {
   const data = payloadData(message.payload);
   const items = readItems(message.payload);
 
   if (message.kind === 'guide') return <GuideMessage onCommand={onCommand} />;
   if (message.kind === 'account') return <AccountMessage data={data} />;
   if (message.kind === 'orders') return <OrdersMessage items={items} />;
-  if (message.kind === 'withdrawals') return <WithdrawalsMessage items={items} config={message.config} />;
+  if (message.kind === 'gifts') return <GiftsMessage payload={message.payload} config={message.config} onRedeem={onRedeemGift} />;
   if (message.kind === 'notifications') return <NotificationsMessage items={items} />;
   if (message.kind === 'tasks') return <TasksMessage payload={message.payload} items={items} />;
   if (message.kind === 'referrals') return <ReferralsMessage data={data} items={items} />;
+  if (message.kind === 'balanceLogs') return <BalanceLogsMessage items={items} />;
+  if (message.kind === 'activityLogs') return <ActivityLogsMessage items={items} />;
   if (message.kind === 'security') return <SecurityMessage data={data} />;
+  if (message.kind === 'sessions') return <SessionsMessage items={items} />;
+  if (message.kind === 'devices') return <DevicesMessage items={items} />;
   if (message.kind === 'pages') return <PagesMessage items={items} onOpenPolicy={onOpenPolicy} />;
   if (message.kind === 'cashback') return <CashbackChatMessage payload={message.payload} />;
   if (message.kind === 'error') return <Text style={styles.botErrorText}>{message.text}</Text>;
@@ -994,7 +1533,7 @@ function GuideMessage({ onCommand }) {
         'Đăng nhập hoặc đăng ký tài khoản.',
         'Dán link sản phẩm Shopee hoặc TikTok Shop vào ô chat.',
         'Bấm nút đỏ trong kết quả để quay lại sàn mua hàng.',
-        'Khi mua hàng, hãy để giỏ hàng trống và ấn 2 lần link để bảo đảm chuyển đổi.',
+        'Sau khi đơn được duyệt, điểm thưởng sẽ được cộng vào tài khoản để đổi quà.',
       ].map((text, index) => (
         <View key={text} style={styles.botGuideLine}>
           <View style={styles.botGuideIcon}>
@@ -1004,19 +1543,19 @@ function GuideMessage({ onCommand }) {
         </View>
       ))}
       <Text style={styles.botCommandTitle}>Lệnh nhanh:</Text>
-      {[
-        ['/huongdan', 'xem hướng dẫn'],
-        ['/donhang', 'xem đơn hoàn tiền'],
-        ['/taikhoan', 'xem thông tin tài khoản'],
-        ['/thongbao', 'xem thông báo chưa đọc'],
-        ['/doctatca', 'đánh dấu tất cả thông báo đã đọc'],
-        ['/lichsurut', 'xem lịch sử rút tiền'],
-        ['/ruttien', 'tạo yêu cầu rút tiền từng bước'],
-        ['/xoachat', 'xóa nội dung chat hiện tại'],
-      ].map(([command, description]) => (
-        <Text key={command} style={styles.botCommandLine} onPress={() => onCommand(command)}>
-          {command} - {description}
-        </Text>
+      {CHAT_COMMANDS.map((item) => (
+        <Pressable
+          key={item.command}
+          accessibilityRole="button"
+          accessibilityLabel={item.label}
+          onPress={() => onCommand(item.command)}
+          style={({ pressed }) => [styles.botCommandLine, pressed && styles.pressed]}
+        >
+          <Text style={styles.botCommandText}>
+            <Text style={styles.botCommandEndpoint}>{item.command}</Text>
+            <Text style={styles.botCommandDescription}> - {item.description}</Text>
+          </Text>
+        </Pressable>
       ))}
     </View>
   );
@@ -1031,9 +1570,10 @@ function AccountMessage({ data }) {
       <Text style={styles.botTitle}>Thông tin tài khoản</Text>
       <AccountInfoRow label="Email:" value={compact(data.email || user.email)} />
       <AccountInfoRow label="Họ tên:" value={compact(data.name || user.name)} />
-      <AccountInfoRow label="Số dư ví:" value={money(wallet.balance ?? data.balance ?? user.balance)} danger />
+      <AccountInfoRow label="Tổng điểm:" value={botPoints(wallet.points ?? wallet.balance ?? data.points ?? data.balance ?? user.points ?? user.balance)} danger />
       <AccountInfoRow label="Đơn đã duyệt:" value={compact(stats.orders_approved ?? stats.approved_orders ?? 0, '0')} danger />
-      <AccountInfoRow label="Người giới thiệu:" value={compact(stats.referrals ?? data.referrals_count ?? 0, '0')} danger />
+      <AccountInfoRow label="Người giới thiệu:" value={compact(stats.referrals_count ?? stats.referrals ?? data.referrals_count ?? 0, '0')} danger />
+      <AccountInfoRow label="Điểm giới thiệu:" value={botPoints(wallet.total_referral_earned ?? stats.total_referral_earned ?? 0)} danger />
     </View>
   );
 }
@@ -1042,34 +1582,72 @@ function OrdersMessage({ items }) {
   if (!items.length) return <Text style={styles.botText}>Chưa có đơn hàng phù hợp.</Text>;
   return (
     <View>
-      <Text style={styles.botTitle}>Đơn hàng hoàn tiền</Text>
+      <Text style={styles.botTitle}>Đơn hàng tích điểm</Text>
       {items.slice(0, 5).map((item, index) => (
         <View key={item.id || item.order_id || index} style={styles.botListItem}>
           <Text style={styles.botListTitle}>{compact(item.product_name || item.name || item.order_id, 'Đơn hàng')}</Text>
           <Text style={styles.botMeta}>Mã đơn: {compact(item.order_id || item.id || item.transaction_id, '-')}</Text>
-          <InfoRow label="Hoàn tiền:" value={money(item.cashback_amount || item.amount)} danger />
-          <Text style={styles.botMeta}>{compact(item.status, 'pending')} - {dateTime(item.created_at)}</Text>
+          <InfoRow label="Điểm dự kiến:" value={botPoints(item.points ?? item.reward_points ?? item.cashback_amount ?? item.amount)} danger />
+          <View style={styles.botStatusRow}>
+            <Badge value={item.status} />
+            <Text style={styles.botMeta}>{dateTime(item.created_at)}</Text>
+          </View>
         </View>
       ))}
     </View>
   );
 }
 
-function WithdrawalsMessage({ items, config }) {
+function GiftsMessage({ payload, config, onRedeem }) {
+  const apiGifts = readItems(payload?.gifts);
+  const usesBasicGifts = apiGifts.length === 0;
+  const gifts = usesBasicGifts ? BASIC_GIFTS : apiGifts;
+  const account = payloadData(payload?.account);
+  const redemptions = readItems(payload?.redemptions);
+  const balance = getPointBalance(account);
+  const redemptionEnabled = config?.features?.gift_redemption_enabled === true && !usesBasicGifts;
+
   return (
     <View>
-      <Text style={styles.botTitle}>Rút tiền</Text>
-      <Text style={styles.botText}>Số tiền rút tối thiểu: {money(config?.withdraw?.min_amount || 0)}</Text>
-      {!items.length ? (
-        <Text style={styles.botText}>Chưa có lịch sử rút tiền.</Text>
-      ) : (
-        items.slice(0, 5).map((item, index) => (
-          <View key={item.id || index} style={styles.botListItem}>
-            <InfoRow label="Số tiền:" value={money(item.amount)} danger />
-            <Text style={styles.botMeta}>{compact(item.payment_method || item.method, 'bank')} - {compact(item.bank_name || item.wallet_name || item.account_number, '-')}</Text>
-            <Text style={styles.botMeta}>{compact(item.status, 'pending')} - {dateTime(item.created_at)}</Text>
-          </View>
-        ))
+      <Text style={styles.botTitle}>Đổi điểm nhận quà</Text>
+      <InfoRow label="Tổng điểm:" value={botPoints(balance)} danger />
+      <Text style={styles.botMeta}>Điểm chỉ dùng để đổi quà trong chương trình, không thể rút, chuyển nhượng hoặc quy đổi thành tiền mặt.</Text>
+      {usesBasicGifts ? (
+        <Text style={styles.botMeta}>Ba quà mẫu đang được hiển thị để bạn tham khảo.</Text>
+      ) : !redemptionEnabled && (
+        <Text style={styles.botErrorText}>Hệ thống chưa mở nhận yêu cầu đổi quà. Bạn vẫn có thể xem danh mục quà hiện có.</Text>
+      )}
+      {gifts.slice(0, 5).map((gift, index) => {
+          const cost = getGiftPointCost(gift);
+          const available = gift.status !== 'inactive' && gift.available !== false && Number(gift.stock ?? 1) > 0;
+          const eligible = redemptionEnabled && !gift.placeholder && available && balance >= cost;
+          return (
+            <View key={gift.id || index} style={styles.botListItem}>
+              <Text style={styles.botListTitle}>{getGiftTitle(gift)}</Text>
+              <InfoRow label="Điểm đổi:" value={botPoints(cost)} danger />
+              {!!gift.description && <Text style={styles.botMeta}>{gift.description}</Text>}
+              {!gift.placeholder && (
+                <PrimaryButton
+                  title={balance < cost ? 'Chưa đủ điểm' : available ? 'Đổi quà' : 'Tạm hết quà'}
+                  icon={gift.icon || 'gift'}
+                  compact
+                  disabled={!eligible || !gift.id}
+                  onPress={() => onRedeem(gift)}
+                />
+              )}
+            </View>
+          );
+        })}
+      {!!redemptions.length && (
+        <View style={styles.botListItem}>
+          <Text style={styles.botTitle}>Yêu cầu gần đây</Text>
+          {redemptions.slice(0, 3).map((item, index) => (
+            <View key={item.id || index} style={styles.botStatusRow}>
+              <Text style={styles.botMeta}>{compact(item.gift?.name || item.gift_name, 'Quà tặng')}</Text>
+              <Badge value={item.status} />
+            </View>
+          ))}
+        </View>
       )}
     </View>
   );
@@ -1099,8 +1677,25 @@ function TasksMessage({ payload, items }) {
       <Text style={styles.botTitle}>Nhiệm vụ</Text>
       <InfoRow label="Đã nhận:" value={compact(stats.claimed ?? 0, '0')} />
       <InfoRow label="Hoàn thành:" value={compact(stats.completed ?? 0, '0')} />
-      <InfoRow label="Tổng thưởng:" value={money(stats.total_earned || 0)} danger />
+      <InfoRow label="Tổng điểm thưởng:" value={botPoints(stats.total_earned || 0)} danger />
       {!items.length && <Text style={styles.botText}>Không có nhiệm vụ đang hoạt động.</Text>}
+      {items.slice(0, 6).map((item, index) => (
+        <View key={item.id || index} style={styles.botListItem}>
+          <Text style={styles.botListTitle}>{compact(item.title || item.name, 'Nhiệm vụ')}</Text>
+          {!!(item.description || item.guide) && (
+            <Text style={styles.botMeta}>{compact(item.description || item.guide, '')}</Text>
+          )}
+          <InfoRow label="Tiến độ:" value={`${compact(item.progress ?? 0, '0')}/${compact(item.target_count ?? '-', '-')}`} />
+          <InfoRow label="Điểm thưởng:" value={botPoints(item.reward_points ?? item.reward_amount ?? 0)} danger />
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: percent(item.percent || 0) }]} />
+          </View>
+          <View style={styles.botStatusRow}>
+            <Badge value={item.status} label={item.status === 'claimed' ? 'Đã nhận' : undefined} />
+            <Text style={styles.botMeta}>{compact(item.percent ?? 0, '0')}%</Text>
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -1108,13 +1703,71 @@ function TasksMessage({ payload, items }) {
 function ReferralsMessage({ data, items }) {
   const stats = data.stats || {};
   const members = data.f1_members || data.f2_members || items;
+  const referralLink = data.referral_link;
+  const [copied, setCopied] = useState(false);
+
+  const copyReferralLink = async () => {
+    if (!referralLink) return;
+    await Clipboard.setStringAsync(referralLink);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
+  };
+
   return (
     <View>
       <Text style={styles.botTitle}>Giới thiệu</Text>
       <InfoRow label="Mã:" value={compact(data.referral_code, '-')} danger />
-      <Text style={styles.botLinkText}>{compact(data.referral_link, 'Chưa có link')}</Text>
+      {!!referralLink && (
+        <View style={styles.botReferralLinkRow}>
+          <Text style={styles.botReferralLinkText} numberOfLines={2}>
+            {referralLink}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Sao chép link giới thiệu"
+            hitSlop={8}
+            onPress={copyReferralLink}
+            style={({ pressed }) => [styles.botReferralCopyButton, pressed && styles.pressed]}
+          >
+            <Feather name={copied ? 'check' : 'copy'} size={18} color={tokens.color.primary} />
+          </Pressable>
+        </View>
+      )}
       <InfoRow label="F1:" value={compact(stats.f1_count ?? members.length ?? 0, '0')} />
-      <InfoRow label="Hoa hồng:" value={money(stats.total_commission || 0)} danger />
+      <InfoRow label="Điểm giới thiệu:" value={botPoints(stats.total_commission || 0)} danger />
+    </View>
+  );
+}
+
+function BalanceLogsMessage({ items }) {
+  if (!items.length) return <Text style={styles.botText}>Chưa có lịch sử điểm.</Text>;
+  return (
+    <View>
+      <Text style={styles.botTitle}>Lịch sử điểm</Text>
+      {items.slice(0, 5).map((item, index) => (
+        <View key={item.id || index} style={styles.botListItem}>
+          <Text style={styles.botListTitle}>{item.is_credit ? '+' : ''}{botPoints(item.points_change ?? item.amount_change ?? item.amount)}</Text>
+          <Text style={styles.botText}>{compact(item.description || item.type, '')}</Text>
+          <InfoRow label="Điểm sau giao dịch:" value={botPoints(item.points_after ?? item.amount_after ?? item.balance_after)} />
+          <Text style={styles.botMeta}>{dateTime(item.created_at)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function ActivityLogsMessage({ items }) {
+  if (!items.length) return <Text style={styles.botText}>Chưa có nhật ký hoạt động.</Text>;
+  return (
+    <View>
+      <Text style={styles.botTitle}>Nhật ký hoạt động</Text>
+      {items.slice(0, 5).map((item, index) => (
+        <View key={item.id || index} style={styles.botListItem}>
+          <Text style={styles.botListTitle}>{compact(item.activity || item.action || item.description, 'Hoạt động')}</Text>
+          <Text style={styles.botMeta}>IP: {compact(item.ip_address, '-')}</Text>
+          <Text style={styles.botMeta}>{dateTime(item.created_at)}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -1125,6 +1778,39 @@ function SecurityMessage({ data }) {
       <Text style={styles.botTitle}>Bảo mật</Text>
       <InfoRow label="2FA:" value={compact(data.two_factor_enabled ?? data.google2fa_enabled ?? false)} />
       <InfoRow label="Email OTP:" value={compact(data.email_otp_enabled ?? false)} />
+    </View>
+  );
+}
+
+function SessionsMessage({ items }) {
+  if (!items.length) return <Text style={styles.botText}>Không có phiên đăng nhập.</Text>;
+  return (
+    <View>
+      <Text style={styles.botTitle}>Phiên đăng nhập</Text>
+      {items.slice(0, 5).map((item, index) => (
+        <View key={item.id || index} style={styles.botListItem}>
+          <Text style={styles.botListTitle}>{compact(item.device_name, 'Thiết bị')}</Text>
+          <Text style={styles.botMeta}>IP: {compact(item.last_ip, '-')}</Text>
+          <Text style={styles.botMeta}>Dùng lần cuối: {dateTime(item.last_used_at)}</Text>
+          <Text style={styles.botMeta}>{item.is_current ? 'Phiên hiện tại' : 'Đang hoạt động'}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function DevicesMessage({ items }) {
+  if (!items.length) return <Text style={styles.botText}>Chưa có thiết bị đăng ký.</Text>;
+  return (
+    <View>
+      <Text style={styles.botTitle}>Thiết bị nhận thông báo</Text>
+      {items.slice(0, 5).map((item, index) => (
+        <View key={item.id || item.token || index} style={styles.botListItem}>
+          <Text style={styles.botListTitle}>{compact(item.device_name || item.name, 'Thiết bị')}</Text>
+          <Text style={styles.botMeta}>{compact(item.platform, Platform.OS)}</Text>
+          <Text style={styles.botMeta}>{dateTime(item.created_at || item.updated_at)}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -1150,16 +1836,24 @@ function PagesMessage({ items, onOpenPolicy }) {
 function CashbackChatMessage({ payload }) {
   const data = payloadData(payload);
   const affiliateUrl = data.affiliate_url || data.short_url || data.url;
+  const productName = data.name || data.product_name || data.title;
+  const productImage = data.image || data.product_image || data.image_url || data.thumbnail;
   return (
     <View>
-      <Text style={styles.botTitle}>Link hoàn tiền đã sẵn sàng</Text>
+      <Text style={styles.botTitle}>Link tích điểm đã sẵn sàng</Text>
+      {(productName || productImage) && (
+        <View style={styles.cashbackProductRow}>
+          {!!productImage && <Image source={{ uri: productImage }} style={styles.cashbackProductImage} />}
+          <View style={styles.cashbackProductInfo}>
+            <Text style={styles.cashbackProductLabel}>Sản phẩm</Text>
+            <Text style={styles.cashbackProductName} numberOfLines={3}>{compact(productName, 'Sản phẩm tích điểm')}</Text>
+          </View>
+        </View>
+      )}
       <InfoRow label="Mã giao dịch:" value={compact(data.trans_id || data.transaction_id, '-')} />
-      <InfoRow label="Hoàn tiền dự kiến:" value={money(data.cashback_amount || data.amount)} danger />
+      <InfoRow label="Điểm dự kiến:" value={botPoints(data.points ?? data.reward_points ?? data.cashback_amount ?? data.amount)} danger />
       {!!affiliateUrl && (
-        <>
-          <Text style={styles.botLinkText} numberOfLines={3}>{affiliateUrl}</Text>
-          <PrimaryButton title="Mở link mua hàng" icon="external-link" onPress={() => Linking.openURL(affiliateUrl)} />
-        </>
+        <PrimaryButton title="Quay lại mua hàng" icon="external-link" onPress={() => Linking.openURL(affiliateUrl)} />
       )}
     </View>
   );
@@ -1190,24 +1884,51 @@ function AccountInfoRow({ label, value, danger = false }) {
   );
 }
 
-function BotMenu({ visible, onClose, onChat, onSupport, onLogout }) {
+function BotMenu({ visible, onClose, onChat, onSupport, onPrivacy, onTerms, onCommand, onLogout }) {
+  const menuCommands = [
+    { icon: 'user', label: 'Tài khoản', command: '/taikhoan' },
+    { icon: 'package', label: 'Đơn hàng', command: '/donhang' },
+    { icon: 'gift', label: 'Đổi quà', command: '/doiqua' },
+    { icon: 'bell', label: 'Thông báo', command: '/thongbao' },
+    { icon: 'gift', label: 'Nhiệm vụ', command: '/nhiemvu' },
+    { icon: 'share-2', label: 'Giới thiệu', command: '/gioithieu' },
+    { icon: 'activity', label: 'Lịch sử điểm', command: '/lichsudiem' },
+    { icon: 'clock', label: 'Nhật ký', command: '/nhatky' },
+    { icon: 'shield', label: 'Bảo mật', command: '/baomat' },
+    { icon: 'monitor', label: 'Phiên đăng nhập', command: '/phien' },
+    { icon: 'smartphone', label: 'Thiết bị', command: '/thietbi' },
+    { icon: 'trash-2', label: 'Xóa tài khoản', command: '/xoataikhoan' },
+  ];
+
   return (
     <Modal transparent visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={styles.menuOverlay}>
         <Pressable style={styles.menuScrim} onPress={onClose} />
         <View style={styles.menuPanel}>
-          <View style={styles.menuHeader}>
-            <BrandMark size={50} />
-            <Text style={styles.menuTitle}>Menu</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu" onPress={onClose} style={styles.menuCloseButton}>
-              <Feather name="x" size={26} color="#fff" />
-            </Pressable>
-          </View>
-          <View style={styles.menuItems}>
+          <SafeAreaView style={styles.menuHeaderSafe}>
+            <View style={styles.menuHeader}>
+              <BrandMark size={34} />
+              <Text style={styles.menuTitle}>Menu</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Đóng menu" onPress={onClose} style={styles.menuCloseButton}>
+                <Feather name="x" size={20} color="#fff" />
+              </Pressable>
+            </View>
+          </SafeAreaView>
+          <ScrollView contentContainerStyle={styles.menuItems} showsVerticalScrollIndicator={false}>
             <MenuItem icon="message-circle" label="Chat" onPress={onChat} />
+            {menuCommands.map((item) => (
+              <MenuItem
+                key={item.command}
+                icon={item.icon}
+                label={item.label}
+                onPress={() => onCommand(item.command)}
+              />
+            ))}
             <MenuItem icon="headphones" label="Hỗ trợ" onPress={onSupport} />
+            <MenuItem icon="shield" label="Chính sách quyền riêng tư" onPress={onPrivacy} />
+            <MenuItem icon="file-text" label="Điều khoản dịch vụ" onPress={onTerms} />
             <MenuItem icon="log-out" label="Đăng xuất" onPress={onLogout} />
-          </View>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -1217,7 +1938,7 @@ function BotMenu({ visible, onClose, onChat, onSupport, onLogout }) {
 function MenuItem({ icon, label, onPress }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.menuItem, pressed && styles.pressed]}>
-      <Feather name={icon} size={25} color={tokens.color.primary} />
+      <Feather name={icon} size={20} color={tokens.color.primary} />
       <Text style={styles.menuItemText}>{label}</Text>
     </Pressable>
   );
@@ -1237,181 +1958,271 @@ function AuthScreen({
   onOpenPolicy,
   config,
 }) {
-  const siteName = config?.site?.name || 'Hoàn Tiền Mua Hàng';
   const isRegister = mode === 'register';
   const isLogin = mode === 'login';
+  const { width, height } = useWindowDimensions();
+  const tiny = width < 360;
+  const compact = width < 390;
+  const short = height < 740;
+  const contentWidth = Math.min(width - (tiny ? 18 : compact ? 24 : 44), 430);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [passwordConfirmationVisible, setPasswordConfirmationVisible] = useState(false);
+  const formTitle = isRegister
+    ? 'Tạo tài khoản tích điểm'
+    : mode === 'forgot'
+      ? 'Khôi phục mật khẩu'
+      : mode === 'reset'
+        ? 'Đặt lại mật khẩu'
+        : mode === 'twoFactor'
+          ? 'Xác thực bảo mật'
+          : mode === 'verifyEmail'
+            ? 'Xác minh email'
+            : 'Điểm Thưởng Mua Hàng';
+  const formSubtitle = isRegister
+    ? 'Chỉ cần email để theo dõi đơn hàng, điểm thưởng và quà tặng.'
+    : mode === 'forgot'
+      ? 'Nhập email để nhận hướng dẫn đặt lại mật khẩu.'
+      : mode === 'reset'
+        ? 'Nhập token và mật khẩu mới của bạn.'
+        : mode === 'twoFactor'
+          ? 'Nhập mã xác thực để tiếp tục.'
+          : mode === 'verifyEmail'
+            ? 'Nhập mã OTP đã gửi tới email của bạn.'
+            : 'Đăng nhập để theo dõi điểm, đơn hàng và đổi quà.';
 
   return (
-    <SafeAreaView style={styles.authRoot}>
-      <StatusBar style="dark" />
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.authScroll} keyboardShouldPersistTaps="handled">
-          <Card style={styles.authCard}>
-            <View style={styles.authBrand}>
-              <BrandMark size={92} />
-              <Text style={styles.authTitle}>{siteName}</Text>
-              <Text style={styles.authSubtitle}>Đăng nhập hệ thống hoàn tiền, ví và đơn hàng.</Text>
-            </View>
+    <View style={styles.authRoot}>
+      <StatusBar style="dark" backgroundColor="#fff8f8" translucent={false} />
+      <ImageBackground source={AUTH_BACKGROUND} style={styles.authBackground} resizeMode="cover">
+        <SafeAreaView style={styles.authSafe}>
+          <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <ScrollView
+              style={styles.authScroll}
+              contentContainerStyle={[
+                styles.authScrollContent,
+                {
+                  width: contentWidth,
+                  minHeight: height,
+                  paddingTop: short ? 16 : 34,
+                  paddingBottom: short ? 18 : 38,
+                },
+              ]}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={[styles.authBrand, compact && styles.authBrandCompact]}>
+                <BrandMark size={compact ? 66 : 74} />
+                <Text style={[styles.authTitle, compact && styles.authTitleCompact]}>{formTitle}</Text>
+                <Text style={styles.authTitleAccent}>Shopee, Tiktok</Text>
+                <Text style={styles.authSubtitle}>{formSubtitle}</Text>
+              </View>
 
-            <MessageBanner type={message.type || 'info'} message={message.text} />
+              <View style={[styles.authCard, tiny && styles.authCardTiny]}>
+                <MessageBanner type={message.type || 'info'} message={message.text} />
 
-            {(isLogin || isRegister || mode === 'forgot' || mode === 'reset' || mode === 'verifyEmail') && (
-              <TextField
-                label="Email"
-                value={form.email}
-                keyboardType="email-address"
-                onChangeText={(email) => setForm((prev) => ({ ...prev, email }))}
-              />
-            )}
+                {(isLogin || isRegister || mode === 'forgot' || mode === 'reset' || mode === 'verifyEmail') && (
+                  <AuthTextField
+                    icon="mail"
+                    label="Email"
+                    value={form.email}
+                    keyboardType="email-address"
+                    onChangeText={(email) => setForm((prev) => ({ ...prev, email }))}
+                  />
+                )}
 
-            {isRegister && (
-              <>
-                <TextField
-                  label="Họ tên"
-                  value={form.name}
-                  autoCapitalize="words"
-                  onChangeText={(name) => setForm((prev) => ({ ...prev, name }))}
-                />
-                <TextField
-                  label="Số điện thoại"
-                  value={form.phone}
-                  keyboardType="phone-pad"
-                  onChangeText={(phone) => setForm((prev) => ({ ...prev, phone }))}
-                />
-              </>
-            )}
+                {(isLogin || isRegister || mode === 'reset') && (
+                  <AuthTextField
+                    icon="lock"
+                    label={mode === 'reset' ? 'Mật khẩu mới' : 'Mật khẩu'}
+                    value={form.password}
+                    secureTextEntry={!passwordVisible}
+                    right={
+                      <PasswordVisibilityButton
+                        visible={passwordVisible}
+                        onPress={() => setPasswordVisible((current) => !current)}
+                      />
+                    }
+                    onChangeText={(password) => setForm((prev) => ({ ...prev, password }))}
+                  />
+                )}
 
-            {(isLogin || isRegister || mode === 'reset') && (
-              <TextField
-                label={mode === 'reset' ? 'Mật khẩu mới' : 'Mật khẩu'}
-                value={form.password}
-                secureTextEntry
-                onChangeText={(password) => setForm((prev) => ({ ...prev, password }))}
-              />
-            )}
+                {isLogin && (
+                  <Text style={styles.authForgotLink} onPress={() => setMode('forgot')}>
+                    Quên mật khẩu?
+                  </Text>
+                )}
 
-            {(isRegister || mode === 'reset') && (
-              <TextField
-                label="Nhập lại mật khẩu"
-                value={form.passwordConfirmation}
-                secureTextEntry
-                onChangeText={(passwordConfirmation) =>
-                  setForm((prev) => ({ ...prev, passwordConfirmation }))
-                }
-              />
-            )}
+                {(isRegister || mode === 'reset') && (
+                  <AuthTextField
+                    icon="lock"
+                    label="Nhập lại mật khẩu"
+                    value={form.passwordConfirmation}
+                    secureTextEntry={!passwordConfirmationVisible}
+                    right={
+                      <PasswordVisibilityButton
+                        visible={passwordConfirmationVisible}
+                        onPress={() => setPasswordConfirmationVisible((current) => !current)}
+                      />
+                    }
+                    onChangeText={(passwordConfirmation) =>
+                      setForm((prev) => ({ ...prev, passwordConfirmation }))
+                    }
+                  />
+                )}
 
-            {isRegister && (
-              <>
-                <TextField
-                  label="Mã giới thiệu"
-                  value={form.referralCode}
-                  onChangeText={(referralCode) => setForm((prev) => ({ ...prev, referralCode }))}
-                />
-                <Pressable
-                  onPress={() => setAcceptedTerms((current) => !current)}
-                  style={styles.termsBox}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: acceptedTerms }}
-                >
-                  <View style={[styles.checkbox, acceptedTerms && styles.checkboxActive]}>
-                    {acceptedTerms && <Feather name="check" size={15} color="#fff" />}
-                  </View>
-                  <Text style={styles.termsText}>
-                    Tôi đồng ý với{' '}
-                    <Text
-                      style={styles.textLink}
-                      onPress={() => onOpenPolicy('dieu-khoan-su-dung', 'Điều khoản sử dụng')}
+                {isRegister && (
+                  <>
+                    <AuthTextField
+                      icon="gift"
+                      label="Mã giới thiệu"
+                      value={form.referralCode}
+                      onChangeText={(referralCode) => setForm((prev) => ({ ...prev, referralCode }))}
+                    />
+                    <Pressable
+                      onPress={() => setAcceptedTerms((current) => !current)}
+                      style={styles.termsBox}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: acceptedTerms }}
                     >
-                      Điều khoản
-                    </Text>{' '}
-                    và{' '}
-                    <Text
-                      style={styles.textLink}
-                      onPress={() => onOpenPolicy('chinh-sach-bao-mat', 'Chính sách bảo mật')}
-                    >
-                      Chính sách bảo mật
+                      <View style={[styles.checkbox, acceptedTerms && styles.checkboxActive]}>
+                        {acceptedTerms && <Feather name="check" size={15} color="#fff" />}
+                      </View>
+                      <Text style={styles.termsText}>
+                        Tôi đồng ý với{' '}
+                        <Text
+                          style={styles.textLink}
+                          onPress={() => onOpenPolicy('dieu-khoan-su-dung', 'Điều khoản sử dụng')}
+                        >
+                          Điều khoản
+                        </Text>{' '}
+                        và{' '}
+                        <Text
+                          style={styles.textLink}
+                          onPress={() => onOpenPolicy('chinh-sach-bao-mat', 'Chính sách bảo mật')}
+                        >
+                          Chính sách bảo mật
+                        </Text>
+                        .
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+
+                {mode === 'twoFactor' && (
+                  <>
+                    <Text style={styles.authHint}>Nhập một trong các mã xác thực đang bật trên tài khoản.</Text>
+                    <AuthTextField
+                      icon="shield"
+                      label="Google Authenticator"
+                      value={form.google2faCode}
+                      keyboardType="number-pad"
+                      onChangeText={(google2faCode) => setForm((prev) => ({ ...prev, google2faCode }))}
+                    />
+                    <AuthTextField
+                      icon="mail"
+                      label="OTP email"
+                      value={form.emailOtpCode}
+                      keyboardType="number-pad"
+                      onChangeText={(emailOtpCode) => setForm((prev) => ({ ...prev, emailOtpCode }))}
+                    />
+                  </>
+                )}
+
+                {mode === 'verifyEmail' && (
+                  <AuthTextField
+                    icon="check-circle"
+                    label="Mã OTP xác minh email"
+                    value={form.otpCode}
+                    keyboardType="number-pad"
+                    onChangeText={(otpCode) => setForm((prev) => ({ ...prev, otpCode }))}
+                  />
+                )}
+
+                {mode === 'reset' && (
+                  <AuthTextField
+                    icon="key"
+                    label="Token đặt lại mật khẩu"
+                    value={form.resetToken}
+                    onChangeText={(resetToken) => setForm((prev) => ({ ...prev, resetToken }))}
+                  />
+                )}
+
+                <PrimaryButton
+                  title={authButtonTitle(mode)}
+                  icon={isRegister ? 'user-plus' : mode === 'forgot' ? 'mail' : 'log-in'}
+                  busy={busy}
+                  onPress={onSubmit}
+                  disabled={isRegister && !acceptedTerms}
+                />
+
+                {(mode === 'twoFactor' || mode === 'verifyEmail') && (
+                  <PrimaryButton
+                    title="Gửi lại mã"
+                    icon="refresh-cw"
+                    variant="ghost"
+                    busy={busy}
+                    onPress={onResendCode}
+                  />
+                )}
+              </View>
+
+              <View style={styles.authSwitchRow}>
+                {mode !== 'login' ? (
+                  <Text style={styles.authSwitchText}>
+                    Đã có tài khoản?{' '}
+                    <Text style={styles.authSwitchLink} onPress={() => setMode('login')}>
+                      Đăng nhập
                     </Text>
-                    .
                   </Text>
-                </Pressable>
-              </>
-            )}
-
-            {mode === 'twoFactor' && (
-              <>
-                <Text style={styles.authHint}>Nhập một trong các mã xác thực đang bật trên tài khoản.</Text>
-                <TextField
-                  label="Google Authenticator"
-                  value={form.google2faCode}
-                  keyboardType="number-pad"
-                  onChangeText={(google2faCode) => setForm((prev) => ({ ...prev, google2faCode }))}
-                />
-                <TextField
-                  label="OTP email"
-                  value={form.emailOtpCode}
-                  keyboardType="number-pad"
-                  onChangeText={(emailOtpCode) => setForm((prev) => ({ ...prev, emailOtpCode }))}
-                />
-              </>
-            )}
-
-            {mode === 'verifyEmail' && (
-              <TextField
-                label="Mã OTP xác minh email"
-                value={form.otpCode}
-                keyboardType="number-pad"
-                onChangeText={(otpCode) => setForm((prev) => ({ ...prev, otpCode }))}
-              />
-            )}
-
-            {mode === 'reset' && (
-              <TextField
-                label="Token đặt lại mật khẩu"
-                value={form.resetToken}
-                onChangeText={(resetToken) => setForm((prev) => ({ ...prev, resetToken }))}
-              />
-            )}
-
-            <PrimaryButton
-              title={authButtonTitle(mode)}
-              icon={isRegister ? 'user-plus' : mode === 'forgot' ? 'mail' : 'log-in'}
-              busy={busy}
-              onPress={onSubmit}
-              disabled={isRegister && !acceptedTerms}
-            />
-
-            {(mode === 'twoFactor' || mode === 'verifyEmail') && (
-              <PrimaryButton
-                title="Gửi lại mã"
-                icon="refresh-cw"
-                variant="ghost"
-                busy={busy}
-                onPress={onResendCode}
-              />
-            )}
-
-            <View style={styles.authLinks}>
-              {mode !== 'login' && (
-                <Text style={styles.textLink} onPress={() => setMode('login')}>
-                  Quay lại đăng nhập
-                </Text>
-              )}
-              {isLogin && (
-                <>
-                  <Text style={styles.textLink} onPress={() => setMode('register')}>
-                    Đăng ký tài khoản
+                ) : (
+                  <Text style={styles.authSwitchText}>
+                    Chưa có tài khoản?{' '}
+                    <Text style={styles.authSwitchLink} onPress={() => setMode('register')}>
+                      Đăng ký ngay
+                    </Text>
                   </Text>
-                  <Text style={styles.textLink} onPress={() => setMode('forgot')}>
-                    Quên mật khẩu
-                  </Text>
-                </>
-              )}
-            </View>
-          </Card>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+                )}
+              </View>
+
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </ImageBackground>
+    </View>
+  );
+}
+
+function AuthTextField({ icon, label, right, ...props }) {
+  return (
+    <View style={styles.authField}>
+      <View style={styles.authFieldLabelRow}>
+        <Feather name={icon} size={22} color={tokens.color.primary} />
+        <Text style={styles.authFieldLabel}>{label}</Text>
+      </View>
+      <View style={styles.authInputShell}>
+        <TextInput
+          {...props}
+          placeholder={props.placeholder || label}
+          placeholderTextColor="#9aa1af"
+          autoCapitalize={props.autoCapitalize || 'none'}
+          style={styles.authInput}
+        />
+        {right}
+      </View>
+    </View>
+  );
+}
+
+function PasswordVisibilityButton({ visible, onPress }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+      onPress={onPress}
+      style={({ pressed }) => [styles.authPasswordToggle, pressed && styles.pressed]}
+    >
+      <Feather name={visible ? 'eye-off' : 'eye'} size={20} color="#8a93a3" />
+    </Pressable>
   );
 }
 
@@ -1430,8 +2241,8 @@ function ActiveScreen(props) {
       return <AccountScreen {...props} />;
     case 'orders':
       return <OrdersScreen {...props} />;
-    case 'withdrawals':
-      return <WithdrawalsScreen {...props} />;
+    case 'gifts':
+      return <GiftsScreen {...props} />;
     case 'notifications':
       return <NotificationsScreen {...props} />;
     case 'tasks':
@@ -1478,7 +2289,7 @@ function HomeScreen({ session, config, setActiveScreen, onUnauthorized, onLogout
         <View style={styles.chatBulletRow}>
           <View style={styles.statusDot} />
           <Text style={styles.chatText}>
-            Bạn đã đăng nhập thành công. Hãy dán link sản phẩm Shopee hoặc TikTok Shop để tạo link hoàn tiền.
+            Bạn đã đăng nhập thành công. Hãy dán link sản phẩm Shopee hoặc TikTok Shop để tạo link mua sắm tích điểm.
           </Text>
         </View>
       </ChatBubble>
@@ -1492,7 +2303,7 @@ function HomeScreen({ session, config, setActiveScreen, onUnauthorized, onLogout
         <InstructionLine index="1" text="Đăng nhập hoặc đăng ký tài khoản." />
         <InstructionLine index="2" text="Dán link sản phẩm Shopee hoặc TikTok Shop vào ô chat." />
         <InstructionLine index="3" text="Bấm nút đỏ trong kết quả để quay lại sàn mua hàng." />
-        <InstructionLine index="4" text="Khi mua hàng, hãy để giỏ hàng trống và ấn 2 lần link để bảo đảm chuyển đổi." />
+        <InstructionLine index="4" text="Sau khi đơn được duyệt, điểm sẽ được cộng để bạn đổi quà." />
 
         <Text style={styles.commandTitle}>Lệnh nhanh:</Text>
         <View style={styles.commandList}>
@@ -1519,24 +2330,24 @@ function HomeScreen({ session, config, setActiveScreen, onUnauthorized, onLogout
       {cashback && <CashbackResult payload={cashback} />}
 
       <ChatBubble>
-        <Text style={styles.chatBubbleTitle}>Ví của bạn</Text>
+        <Text style={styles.chatBubbleTitle}>Điểm của bạn</Text>
         {account.loading ? (
-          <Text style={styles.chatText}>Đang tải số dư...</Text>
+          <Text style={styles.chatText}>Đang tải điểm...</Text>
         ) : account.error ? (
           <ErrorState message={account.error} onRetry={account.reload} />
         ) : (
           <>
-            <StatRow label="Số dư ví" value={money(wallet.balance ?? accountData.balance)} accent />
+            <StatRow label="Tổng điểm" value={points(wallet.points ?? wallet.balance ?? accountData.points ?? accountData.balance)} accent />
             <StatRow label="Đơn đã duyệt" value={compact(stats.orders_approved ?? stats.approved_orders ?? 0, '0')} />
-            <StatRow label="Người giới thiệu" value={compact(stats.referrals ?? accountData.referrals_count ?? 0, '0')} />
+            <StatRow label="Người giới thiệu" value={compact(stats.referrals_count ?? stats.referrals ?? accountData.referrals_count ?? 0, '0')} />
           </>
         )}
       </ChatBubble>
 
       <ChatBubble>
         <Text style={styles.chatBubbleTitle}>Cấu hình hệ thống</Text>
-        <StatRow label="Tỉ lệ Shopee" value={compact(config?.cashback?.shopee_rate, 'Theo cấu hình server')} />
-        <StatRow label="Rút tối thiểu" value={money(config?.withdraw?.min_amount || 0)} />
+        <StatRow label="Chương trình" value="Tích điểm đổi quà" />
+        <StatRow label="Quy đổi tiền mặt" value="Không hỗ trợ" />
       </ChatBubble>
     </View>
   );
@@ -1545,21 +2356,29 @@ function HomeScreen({ session, config, setActiveScreen, onUnauthorized, onLogout
 function CashbackResult({ payload }) {
   const data = payloadData(payload);
   const affiliateUrl = data.affiliate_url || data.short_url || data.url;
+  const productName = data.name || data.product_name || data.title;
+  const productImage = data.image || data.product_image || data.image_url || data.thumbnail;
 
   return (
     <ChatBubble>
-      <Text style={styles.chatBubbleTitle}>Link hoàn tiền đã sẵn sàng</Text>
+      <Text style={styles.chatBubbleTitle}>Link tích điểm đã sẵn sàng</Text>
+      {(productName || productImage) && (
+        <View style={styles.cashbackProductRow}>
+          {!!productImage && <Image source={{ uri: productImage }} style={styles.cashbackProductImage} />}
+          <View style={styles.cashbackProductInfo}>
+            <Text style={styles.cashbackProductLabel}>Sản phẩm</Text>
+            <Text style={styles.cashbackProductName} numberOfLines={3}>{compact(productName, 'Sản phẩm tích điểm')}</Text>
+          </View>
+        </View>
+      )}
       <StatRow label="Mã giao dịch" value={compact(data.trans_id || data.transaction_id, '-')} />
-      <StatRow label="Hoàn tiền dự kiến" value={money(data.cashback_amount || data.amount)} accent />
+      <StatRow label="Điểm dự kiến" value={points(data.points ?? data.reward_points ?? data.cashback_amount ?? data.amount)} accent />
       {!!affiliateUrl && (
-        <>
-          <Text style={styles.urlText} numberOfLines={3}>{affiliateUrl}</Text>
-          <PrimaryButton
-            title="Mở link mua hàng"
-            icon="external-link"
-            onPress={() => Linking.openURL(affiliateUrl)}
-          />
-        </>
+        <PrimaryButton
+          title="Quay lại mua hàng"
+          icon="external-link"
+          onPress={() => Linking.openURL(affiliateUrl)}
+        />
       )}
     </ChatBubble>
   );
@@ -1608,9 +2427,10 @@ function AccountScreen({ session, onUnauthorized, onLogout, setGlobalMessage }) 
     [session.token],
     onUnauthorized
   );
-  const [profile, setProfile] = useState({ name: '', phone: '' });
+  const [profile, setProfile] = useState({ name: '' });
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
   const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
   const [busyKey, setBusyKey] = useState('');
 
   useEffect(() => {
@@ -1618,7 +2438,6 @@ function AccountScreen({ session, onUnauthorized, onLogout, setGlobalMessage }) 
     if (data?.id || data?.email) {
       setProfile({
         name: data.name || data.user?.name || '',
-        phone: data.phone || data.user?.phone || '',
       });
     }
   }, [resource.data]);
@@ -1647,18 +2466,18 @@ function AccountScreen({ session, onUnauthorized, onLogout, setGlobalMessage }) 
   return (
     <View>
       <Card>
-        <Text style={styles.cardTitle}>Hồ sơ và ví</Text>
+        <Text style={styles.cardTitle}>Hồ sơ và điểm thưởng</Text>
         <StatRow label="Email" value={compact(data.email || data.user?.email || session.email)} />
         <StatRow label="Họ tên" value={compact(data.name || data.user?.name)} />
-        <StatRow label="Số dư ví" value={money(wallet.balance ?? data.balance ?? data.user?.balance)} accent />
+        <StatRow label="Tổng điểm" value={points(wallet.points ?? wallet.balance ?? data.points ?? data.balance ?? data.user?.points ?? data.user?.balance)} accent />
         <StatRow label="Đơn đã duyệt" value={compact(stats.orders_approved ?? stats.approved_orders ?? 0, '0')} />
-        <StatRow label="Hoa hồng" value={money(stats.total_commission || data.total_commission || 0)} />
+        <StatRow label="Người giới thiệu" value={compact(stats.referrals_count ?? stats.referrals ?? data.referrals_count ?? 0, '0')} />
+        <StatRow label="Điểm giới thiệu" value={points(wallet.total_referral_earned ?? stats.total_referral_earned ?? stats.total_commission ?? data.total_commission ?? 0)} />
       </Card>
 
       <Card>
-        <Text style={styles.cardTitle}>Cập nhật hồ sơ</Text>
-        <TextField label="Họ tên" value={profile.name} autoCapitalize="words" onChangeText={(name) => setProfile((prev) => ({ ...prev, name }))} />
-        <TextField label="Số điện thoại" value={profile.phone} keyboardType="phone-pad" onChangeText={(phone) => setProfile((prev) => ({ ...prev, phone }))} />
+        <Text style={styles.cardTitle}>Tên hiển thị (không bắt buộc)</Text>
+        <TextField label="Tên hiển thị" value={profile.name} autoCapitalize="words" onChangeText={(name) => setProfile({ name })} />
         <PrimaryButton
           title="Lưu hồ sơ"
           icon="save"
@@ -1666,7 +2485,7 @@ function AccountScreen({ session, onUnauthorized, onLogout, setGlobalMessage }) 
           onPress={() =>
             run(
               'profile',
-              () => api.account.updateProfile(session.token, { name: profile.name.trim(), phone: normalizePhone(profile.phone) }),
+              () => api.account.updateProfile(session.token, { name: profile.name.trim() || undefined }),
               'Đã cập nhật hồ sơ.'
             )
           }
@@ -1699,22 +2518,26 @@ function AccountScreen({ session, onUnauthorized, onLogout, setGlobalMessage }) 
 
       <Card>
         <Text style={styles.cardTitle}>Xóa tài khoản</Text>
-        <Text style={styles.bodyText}>Chỉ thực hiện được khi server cho phép tự xóa và số dư bằng 0.</Text>
+        <Text style={styles.bodyText}>Khi tài khoản bị xóa, toàn bộ điểm chưa sử dụng sẽ bị hủy và không thể khôi phục.</Text>
+        <TextField label="Mật khẩu hiện tại" value={deletePassword} secureTextEntry onChangeText={setDeletePassword} />
         <TextField label="Nhập XOA để xác nhận" value={deleteConfirm} autoCapitalize="characters" onChangeText={setDeleteConfirm} />
         <PrimaryButton
           title="Xóa tài khoản"
           icon="trash-2"
           variant="danger"
-          disabled={deleteConfirm !== 'XOA'}
+          disabled={!deletePassword || deleteConfirm !== 'XOA'}
           busy={busyKey === 'delete'}
           onPress={() =>
             run(
               'delete',
               async () => {
-                await api.account.delete(session.token, { confirm: deleteConfirm });
+                await api.account.delete(session.token, {
+                  confirm: deleteConfirm,
+                  password: deletePassword,
+                });
                 await onLogout();
               },
-              'Đã gửi yêu cầu xóa tài khoản.'
+              'Tài khoản đã được xóa vĩnh viễn.'
             )
           }
         />
@@ -1737,7 +2560,7 @@ function OrdersScreen({ session, onUnauthorized }) {
   return (
     <ListShell
       resource={resource}
-      title="Đơn hàng hoàn tiền"
+      title="Đơn hàng tích điểm"
       empty="Chưa có đơn hàng phù hợp."
       filters={
         <>
@@ -1746,8 +2569,8 @@ function OrdersScreen({ session, onUnauthorized }) {
             onChange={(status) => setQuery((prev) => ({ ...prev, status, page: 1 }))}
             options={[
               { label: 'Tất cả', value: '' },
-              { label: 'Chờ duyệt', value: 'pending' },
-              { label: 'Đã duyệt', value: 'approved' },
+              { label: 'Đang xử lý', value: 'pending' },
+              { label: 'Thành công', value: 'approved' },
               { label: 'Từ chối', value: 'rejected' },
             ]}
           />
@@ -1767,7 +2590,7 @@ function OrdersScreen({ session, onUnauthorized }) {
         <Card key={item.id || item.order_id || index}>
           <Text style={styles.itemTitle}>{compact(item.product_name || item.name || item.order_id, 'Đơn hàng')}</Text>
           <Text style={styles.itemMeta}>Mã đơn: {compact(item.order_id || item.id || item.transaction_id, '-')}</Text>
-          <StatRow label="Hoàn tiền" value={money(item.cashback_amount || item.amount)} accent />
+          <StatRow label="Điểm nhận được" value={points(item.points ?? item.reward_points ?? item.cashback_amount ?? item.amount)} accent />
           <View style={styles.rowBetween}><Badge value={item.status} /><Text style={styles.itemMeta}>{dateTime(item.created_at)}</Text></View>
         </Card>
       )}
@@ -1777,112 +2600,121 @@ function OrdersScreen({ session, onUnauthorized }) {
   );
 }
 
-function WithdrawalsScreen({ session, config, onUnauthorized, setGlobalMessage }) {
-  const [page, setPage] = useState(1);
-  const [form, setForm] = useState({
-    amount: '',
-    payment_method: 'bank',
-    bank_name: '',
-    wallet_name: '',
-    account_number: '',
-    account_name: '',
-    otp_code: '',
-  });
-  const [busyKey, setBusyKey] = useState('');
+function GiftsScreen({ session, config, onUnauthorized, setGlobalMessage }) {
+  const [refresh, setRefresh] = useState(0);
+  const [redeemingId, setRedeemingId] = useState(null);
   const resource = useApiResource(
-    useCallback(() => api.withdrawals.list(session.token, { page, per_page: 20 }), [session.token, page]),
-    [session.token, page],
+    useCallback(
+      () => Promise.all([
+        api.gifts.list(session.token, { per_page: 50 }).catch(() => ({ data: { items: [] } })),
+        api.account.get(session.token),
+        api.gifts.redemptions(session.token, { per_page: 20 }).catch(() => ({ data: { items: [] } })),
+      ]),
+      [session.token]
+    ),
+    [session.token, refresh],
     onUnauthorized
   );
 
-  const run = async (key, action, success) => {
-    setBusyKey(key);
+  if (resource.loading) return <LoadingState label="Đang tải quà tặng..." />;
+  if (resource.error) return <ErrorState message={resource.error} onRetry={resource.reload} />;
+
+  const [giftsPayload, accountPayload, redemptionsPayload] = resource.data || [];
+  const apiGifts = readItems(giftsPayload);
+  const usesBasicGifts = apiGifts.length === 0;
+  const gifts = usesBasicGifts ? BASIC_GIFTS : apiGifts;
+  const account = payloadData(accountPayload);
+  const redemptions = readItems(redemptionsPayload);
+  const balance = getPointBalance(account);
+  const redemptionEnabled = config?.features?.gift_redemption_enabled === true && !usesBasicGifts;
+
+  const redeemGift = async (gift) => {
+    if (!gift?.id || !redemptionEnabled) return;
+    setRedeemingId(gift.id);
     try {
-      await action();
-      setGlobalMessage({ type: 'success', text: success });
-      resource.reload();
+      const payload = await api.gifts.redeem(session.token, gift.id);
+      setGlobalMessage({ type: 'success', text: payload?.message || 'Đã gửi yêu cầu đổi quà.' });
+      setRefresh((value) => value + 1);
     } catch (error) {
       if (error?.status === 401) onUnauthorized();
       setGlobalMessage({ type: 'error', text: getErrorMessage(error) });
     } finally {
-      setBusyKey('');
+      setRedeemingId(null);
     }
   };
 
   return (
     <View>
-      <Card>
-        <Text style={styles.cardTitle}>Tạo lệnh rút tiền</Text>
-        <Text style={styles.bodyText}>Số tiền rút tối thiểu: {money(config?.withdraw?.min_amount || 0)}</Text>
-        <TextField label="Số tiền" value={form.amount} keyboardType="numeric" onChangeText={(amount) => setForm((prev) => ({ ...prev, amount }))} />
-        <ChipGroup
-          value={form.payment_method}
-          onChange={(payment_method) => setForm((prev) => ({ ...prev, payment_method }))}
-          options={[
-            { label: 'Ngân hàng', value: 'bank' },
-            { label: 'Ví điện tử', value: 'wallet' },
-            { label: 'Momo', value: 'momo' },
-          ]}
-        />
-        {form.payment_method === 'bank' ? (
-          <TextField label="Tên ngân hàng" value={form.bank_name} onChangeText={(bank_name) => setForm((prev) => ({ ...prev, bank_name }))} />
-        ) : (
-          <TextField label="Tên ví" value={form.wallet_name} onChangeText={(wallet_name) => setForm((prev) => ({ ...prev, wallet_name }))} />
-        )}
-        <TextField label="Số tài khoản / ví" value={form.account_number} onChangeText={(account_number) => setForm((prev) => ({ ...prev, account_number }))} />
-        <TextField label="Tên chủ tài khoản" value={form.account_name} autoCapitalize="characters" onChangeText={(account_name) => setForm((prev) => ({ ...prev, account_name }))} />
-        <TextField label="OTP nếu hệ thống yêu cầu" value={form.otp_code} keyboardType="number-pad" onChangeText={(otp_code) => setForm((prev) => ({ ...prev, otp_code }))} />
-        <View style={styles.actionRow}>
-          <PrimaryButton title="Gửi OTP" icon="mail" variant="ghost" compact busy={busyKey === 'otp'} onPress={() => run('otp', () => api.withdrawals.sendOtp(session.token), 'Đã gửi OTP rút tiền.')} />
-          <PrimaryButton
-            title="Tạo lệnh"
-            icon="send"
-            compact
-            busy={busyKey === 'create'}
-            onPress={() =>
-              run(
-                'create',
-                () =>
-                  api.withdrawals.create(session.token, {
-                    amount: Number(form.amount),
-                    payment_method: form.payment_method,
-                    bank_name: form.bank_name || undefined,
-                    wallet_name: form.wallet_name || undefined,
-                    account_number: form.account_number,
-                    account_name: form.account_name,
-                    otp_code: form.otp_code || undefined,
-                  }),
-                'Đã tạo lệnh rút tiền.'
-              )
-            }
-          />
-        </View>
+      <Card tone="soft">
+        <Text style={styles.cardTitle}>Điểm thưởng của bạn</Text>
+        <StatRow label="Tổng điểm" value={points(balance)} accent />
+        <Text style={styles.bodyText}>Điểm chỉ dùng để đổi quà trong chương trình, không thể rút, chuyển nhượng hoặc quy đổi thành tiền mặt.</Text>
       </Card>
 
-      <ListShell
-        resource={resource}
-        title="Lịch sử rút tiền"
-        empty="Chưa có lịch sử rút tiền."
-        renderItem={(item, index) => (
+      {usesBasicGifts ? (
+        <MessageBanner type="info" message="Đang hiển thị 3 quà mẫu để bạn tham khảo." />
+      ) : !redemptionEnabled && (
+        <MessageBanner type="info" message="Danh mục quà đang ở chế độ xem. Hệ thống chưa mở nhận yêu cầu đổi quà." />
+      )}
+
+      <DataBlock title="Danh mục quà">
+        {gifts.map((gift, index) => {
+          const cost = getGiftPointCost(gift);
+          const stock = Number(gift.stock ?? gift.quantity ?? 1);
+          const available = gift.status !== 'inactive' && gift.available !== false && stock > 0;
+          const eligible = redemptionEnabled && !gift.placeholder && available && balance >= cost;
+          const imageUrl = gift.image_url || gift.image || gift.thumbnail;
+          return (
+            <Card key={gift.id || index}>
+              <View style={styles.giftRow}>
+                {imageUrl ? (
+                  <Image source={{ uri: imageUrl }} style={styles.giftImage} />
+                ) : (
+                  <View style={styles.giftImageFallback}><Feather name={gift.icon || 'gift'} size={28} color={tokens.color.primary} /></View>
+                )}
+                <View style={styles.giftInfo}>
+                  <Text style={styles.itemTitle}>{getGiftTitle(gift)}</Text>
+                  {!!gift.description && <Text style={styles.itemMeta} numberOfLines={3}>{gift.description}</Text>}
+                  <Text style={styles.giftCost}>{points(cost)}</Text>
+                </View>
+              </View>
+              {!gift.placeholder && (
+                <PrimaryButton
+                  title={balance < cost ? 'Chưa đủ điểm' : available ? 'Đổi quà' : 'Tạm hết quà'}
+                  icon={gift.icon || 'gift'}
+                  disabled={!eligible || !gift.id}
+                  busy={redeemingId === gift.id}
+                  onPress={() => redeemGift(gift)}
+                />
+              )}
+            </Card>
+          );
+        })}
+      </DataBlock>
+
+      <DataBlock title="Lịch sử đổi quà">
+        {!redemptions.length ? <EmptyState icon="clock" message="Bạn chưa có yêu cầu đổi quà." /> : redemptions.map((item, index) => (
           <Card key={item.id || index}>
-            <Text style={styles.itemTitle}>{money(item.amount)}</Text>
-            <Text style={styles.itemMeta}>{compact(item.payment_method || item.method, 'bank')} - {compact(item.bank_name || item.wallet_name || item.account_number, '-')}</Text>
+            <Text style={styles.itemTitle}>{compact(item.gift?.name || item.gift_name, 'Quà tặng')}</Text>
+            <StatRow label="Điểm đã dùng" value={points(item.points_used ?? item.points ?? item.amount ?? 0)} />
             <View style={styles.rowBetween}><Badge value={item.status} /><Text style={styles.itemMeta}>{dateTime(item.created_at)}</Text></View>
           </Card>
-        )}
-        page={page}
-        onPage={setPage}
-      />
+        ))}
+      </DataBlock>
     </View>
   );
 }
 
 function NotificationsScreen({ session, onUnauthorized, setGlobalMessage }) {
   const [filter, setFilter] = useState('');
+  const [type, setType] = useState('');
   const [refresh, setRefresh] = useState(0);
   const resource = useApiResource(
-    useCallback(() => api.notifications.list(session.token, sanitizeQuery({ filter, per_page: 20 })), [session.token, filter]),
-    [session.token, filter, refresh],
+    useCallback(
+      () => api.notifications.list(session.token, sanitizeQuery({ filter, type, per_page: 20 })),
+      [session.token, filter, type]
+    ),
+    [session.token, filter, type, refresh],
     onUnauthorized
   );
   const unread = useApiResource(
@@ -1926,6 +2758,7 @@ function NotificationsScreen({ session, onUnauthorized, setGlobalMessage }) {
           { label: 'Chưa đọc', value: 'unread' },
         ]}
       />
+      <TextField label="Loại thông báo" value={type} placeholder="order, points..." onChangeText={setType} />
       <ListShell
         resource={resource}
         title="Danh sách thông báo"
@@ -1973,7 +2806,7 @@ function TasksScreen({ session, onUnauthorized, setGlobalMessage }) {
         <StatRow label="Đã nhận" value={compact(stats.claimed ?? 0, '0')} />
         <StatRow label="Hoàn thành" value={compact(stats.completed ?? 0, '0')} />
         <StatRow label="Đang làm" value={compact(stats.in_progress ?? 0, '0')} />
-        <StatRow label="Tổng thưởng" value={money(stats.total_earned || 0)} accent />
+        <StatRow label="Tổng điểm thưởng" value={points(stats.total_earned || 0)} accent />
       </Card>
       <ListShell
         resource={resource}
@@ -1982,7 +2815,7 @@ function TasksScreen({ session, onUnauthorized, setGlobalMessage }) {
         renderItem={(item, index) => (
           <Card key={item.id || index}>
             <Text style={styles.itemTitle}>{compact(item.title || item.name, 'Nhiệm vụ')}</Text>
-            <Text style={styles.itemMeta}>Tiến độ: {compact(item.progress ?? 0, '0')}/{compact(item.target_count ?? '-', '-')} - thưởng {money(item.reward_amount || 0)}</Text>
+            <Text style={styles.itemMeta}>Tiến độ: {compact(item.progress ?? 0, '0')}/{compact(item.target_count ?? '-', '-')} - thưởng {points(item.reward_points ?? item.reward_amount ?? 0)}</Text>
             <View style={styles.progressTrack}><View style={[styles.progressFill, { width: percent(item.percent || 0) }]} /></View>
             <View style={styles.actionRow}>
               {!!item.id && <PrimaryButton title="Sync" icon="refresh-cw" compact variant="ghost" onPress={() => runTaskAction(api.tasks.sync, item.id, 'Đã đồng bộ nhiệm vụ.')} />}
@@ -2027,8 +2860,8 @@ function ReferralsScreen({ session, onUnauthorized }) {
         onChange={(status) => setQuery((prev) => ({ ...prev, status }))}
         options={[
           { label: 'Mọi trạng thái', value: '' },
-          { label: 'Chờ duyệt', value: 'pending' },
-          { label: 'Đã duyệt', value: 'approved' },
+          { label: 'Đang xử lý', value: 'pending' },
+          { label: 'Thành công', value: 'approved' },
         ]}
       />
       <Card>
@@ -2037,7 +2870,7 @@ function ReferralsScreen({ session, onUnauthorized }) {
         <Text style={styles.urlText}>{compact(data.referral_link, 'Chưa có link')}</Text>
         <StatRow label="F1" value={compact(stats.f1_count ?? 0, '0')} />
         <StatRow label="F2" value={compact(stats.f2_count ?? 0, '0')} />
-        <StatRow label="Hoa hồng" value={money(stats.total_commission || 0)} accent />
+        <StatRow label="Điểm giới thiệu" value={points(stats.total_commission || 0)} accent />
       </Card>
       <DataBlock title="Thành viên tuyến dưới">
         {!members.length ? <EmptyState message="Chưa có thành viên tuyến dưới." /> : members.map((item, index) => (
@@ -2048,10 +2881,10 @@ function ReferralsScreen({ session, onUnauthorized }) {
           </Card>
         ))}
       </DataBlock>
-      <DataBlock title="Lịch sử hoa hồng">
-        {!commissions.length ? <EmptyState message="Chưa có hoa hồng." /> : commissions.map((item, index) => (
+      <DataBlock title="Lịch sử điểm giới thiệu">
+        {!commissions.length ? <EmptyState message="Chưa có điểm giới thiệu." /> : commissions.map((item, index) => (
           <Card key={item.id || index}>
-            <Text style={styles.itemTitle}>{money(item.amount || item.commission_amount)}</Text>
+            <Text style={styles.itemTitle}>{points(item.points ?? item.amount ?? item.commission_amount)}</Text>
             <Text style={styles.itemMeta}>{compact(item.description || item.order_id, '')}</Text>
             <Badge value={item.status} />
           </Card>
@@ -2064,7 +2897,7 @@ function ReferralsScreen({ session, onUnauthorized }) {
 function BalanceLogsScreen({ session, onUnauthorized }) {
   const [query, setQuery] = useState({ type: '', search: '', page: 1 });
   const resource = useApiResource(
-    useCallback(() => api.balanceLogs.list(session.token, sanitizeQuery({ ...query, per_page: 20 })), [session.token, query.type, query.search, query.page]),
+    useCallback(() => api.pointLogs.list(session.token, sanitizeQuery({ ...query, per_page: 20 })), [session.token, query.type, query.search, query.page]),
     [session.token, query.type, query.search, query.page],
     onUnauthorized
   );
@@ -2072,19 +2905,19 @@ function BalanceLogsScreen({ session, onUnauthorized }) {
   return (
     <ListShell
       resource={resource}
-      title="Biến động số dư"
-      empty="Chưa có biến động số dư."
+      title="Lịch sử điểm"
+      empty="Chưa có lịch sử điểm."
       filters={
         <>
-          <TextField label="Loại giao dịch" value={query.type} placeholder="checkin, withdraw_request..." onChangeText={(type) => setQuery((prev) => ({ ...prev, type, page: 1 }))} />
+          <TextField label="Loại giao dịch" value={query.type} placeholder="checkin, order, gift..." onChangeText={(type) => setQuery((prev) => ({ ...prev, type, page: 1 }))} />
           <TextField label="Tìm kiếm" value={query.search} onChangeText={(search) => setQuery((prev) => ({ ...prev, search, page: 1 }))} />
         </>
       }
       renderItem={(item, index) => (
         <Card key={item.id || index}>
-          <Text style={styles.itemTitle}>{item.is_credit ? '+' : ''}{money(item.amount_change || item.amount)}</Text>
+          <Text style={styles.itemTitle}>{item.is_credit ? '+' : ''}{points(item.points_change ?? item.amount_change ?? item.amount)}</Text>
           <Text style={styles.bodyText}>{compact(item.description || item.type, '')}</Text>
-          <StatRow label="Sau giao dịch" value={money(item.amount_after || item.balance_after)} />
+          <StatRow label="Điểm sau giao dịch" value={points(item.points_after ?? item.amount_after ?? item.balance_after)} />
           <Text style={styles.itemMeta}>{dateTime(item.created_at)}</Text>
         </Card>
       )}
@@ -2386,7 +3219,15 @@ function ListShell({ resource, title, empty, renderItem, filters, page, onPage }
 }
 
 function PolicyViewer({ slug, title, onClose }) {
-  const resource = useApiResource(useCallback(() => api.pages.get(slug), [slug]), [slug], undefined);
+  const localPolicy = LOCAL_POLICIES[slug];
+  const resource = useApiResource(
+    useCallback(
+      () => localPolicy ? Promise.resolve({ success: true, data: localPolicy }) : api.pages.get(slug),
+      [slug, localPolicy]
+    ),
+    [slug, localPolicy],
+    undefined
+  );
   const page = payloadData(resource.data);
   const html = buildPolicyHtml({
     title: page.title || title,
@@ -2418,6 +3259,130 @@ function PolicyViewer({ slug, title, onClose }) {
         />
       )}
     </SafeAreaView>
+  );
+}
+
+function WebsiteViewer({ url, title, onClose }) {
+  return (
+    <View style={styles.policyRoot}>
+      <StatusBar style="light" backgroundColor={tokens.color.primary} translucent={false} />
+      <SafeAreaView style={styles.websiteTopSafeArea} />
+      <View style={styles.websiteHeader}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại"
+          onPress={onClose}
+          style={({ pressed }) => [styles.websiteHeaderIcon, pressed && styles.pressed]}
+        >
+          <Feather name="chevron-left" size={27} color="#fff" />
+        </Pressable>
+        <Text style={styles.policyTitle} numberOfLines={1}>{title}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Mở trên trình duyệt"
+          onPress={() => Linking.openURL(url)}
+          style={({ pressed }) => [styles.websiteHeaderIcon, pressed && styles.pressed]}
+        >
+          <Feather name="external-link" size={22} color="#fff" />
+        </Pressable>
+      </View>
+      <WebView
+        style={styles.webview}
+        originWhitelist={['*']}
+        source={{ uri: url }}
+        startInLoadingState
+        renderLoading={() => <LoadingState label="Đang tải nội dung..." />}
+      />
+    </View>
+  );
+}
+
+function WithdrawalWebView({ accessToken, onClose, onAuthRequired }) {
+  const webViewRef = React.useRef(null);
+  const currentUrlRef = React.useRef(WITHDRAWAL_WEBVIEW_URL);
+
+  const sendToken = useCallback(() => {
+    if (!isAllowedWithdrawalUrl(currentUrlRef.current)) return;
+
+    const tokenJson = JSON.stringify(accessToken);
+    const originJson = JSON.stringify(WITHDRAWAL_ALLOWED_ORIGIN);
+    webViewRef.current?.injectJavaScript(`
+      if (
+        window.location.origin === ${originJson} &&
+        typeof window.setAppToken === "function"
+      ) {
+        window.setAppToken(${tokenJson});
+      }
+      true;
+    `);
+  }, [accessToken]);
+
+  const handleMessage = useCallback(
+    (event) => {
+      const messageUrl = event.nativeEvent.url || currentUrlRef.current;
+      if (!isAllowedWithdrawalUrl(messageUrl)) return;
+
+      try {
+        const message = JSON.parse(event.nativeEvent.data);
+        if (message.type === 'WEBVIEW_READY') sendToken();
+        if (message.type === 'AUTH_REQUIRED') onAuthRequired();
+      } catch {
+        // Bỏ qua message không đúng định dạng từ WebView.
+      }
+    },
+    [onAuthRequired, sendToken]
+  );
+
+  const allowNavigation = useCallback((request) => {
+    const allowed = isAllowedWithdrawalUrl(request.url);
+    if (allowed) currentUrlRef.current = request.url;
+    return allowed;
+  }, []);
+
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <View style={styles.policyRoot}>
+        <StatusBar style="light" backgroundColor={tokens.color.primary} translucent={false} />
+        <SafeAreaView style={styles.websiteTopSafeArea} />
+        <View style={styles.websiteHeader}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Quay lại"
+            onPress={onClose}
+            style={({ pressed }) => [styles.websiteHeaderIcon, pressed && styles.pressed]}
+          >
+            <Feather name="chevron-left" size={27} color="#fff" />
+          </Pressable>
+          <Text style={styles.policyTitle} numberOfLines={1}>Đổi điểm</Text>
+          <View style={styles.websiteHeaderIcon} />
+        </View>
+        <WebView
+          ref={webViewRef}
+          style={styles.webview}
+          originWhitelist={['*']}
+          source={{ uri: WITHDRAWAL_WEBVIEW_URL }}
+          onMessage={handleMessage}
+          onShouldStartLoadWithRequest={allowNavigation}
+          onNavigationStateChange={(state) => {
+            if (isAllowedWithdrawalUrl(state.url)) currentUrlRef.current = state.url;
+          }}
+          javaScriptEnabled
+          domStorageEnabled={false}
+          mixedContentMode="never"
+          thirdPartyCookiesEnabled={false}
+          sharedCookiesEnabled={false}
+          setSupportMultipleWindows={false}
+          webviewDebuggingEnabled={false}
+          startInLoadingState
+          renderLoading={() => <LoadingState label="Đang tải trang đổi điểm..." />}
+        />
+      </View>
+    </Modal>
   );
 }
 
@@ -2624,6 +3589,68 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 8,
   },
+  cashbackProductRow: {
+    flexDirection: 'row',
+    gap: 10,
+    borderRadius: 12,
+    backgroundColor: tokens.color.subtle,
+    padding: 10,
+    marginBottom: 10,
+  },
+  cashbackProductImage: {
+    width: 70,
+    height: 70,
+    borderRadius: 10,
+    backgroundColor: tokens.color.line,
+  },
+  cashbackProductInfo: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+  },
+  cashbackProductLabel: {
+    color: tokens.color.muted,
+    fontSize: 12,
+    lineHeight: 16,
+    marginBottom: 3,
+  },
+  cashbackProductName: {
+    color: tokens.color.ink,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  giftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  giftImage: {
+    width: 76,
+    height: 76,
+    borderRadius: 12,
+    backgroundColor: tokens.color.subtle,
+  },
+  giftImageFallback: {
+    width: 76,
+    height: 76,
+    borderRadius: 12,
+    backgroundColor: tokens.color.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  giftInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  giftCost: {
+    color: tokens.color.primary,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+  },
   botAccountContent: {
     minWidth: 0,
     gap: 2,
@@ -2674,9 +3701,19 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   botCommandLine: {
-    color: tokens.color.ink,
+    paddingVertical: 2,
+  },
+  botCommandText: {
     fontSize: 16,
     lineHeight: 28,
+    color: tokens.color.ink,
+  },
+  botCommandEndpoint: {
+    color: tokens.color.primary,
+    fontWeight: '600',
+  },
+  botCommandDescription: {
+    color: tokens.color.ink,
   },
   botInfoRow: {
     flexDirection: 'row',
@@ -2720,6 +3757,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 20,
   },
+  botStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
+    marginTop: 2,
+  },
   botLinkText: {
     color: tokens.color.primary,
     backgroundColor: tokens.color.primarySoft,
@@ -2727,6 +3771,31 @@ const styles = StyleSheet.create({
     padding: 12,
     lineHeight: 20,
     marginVertical: 8,
+  },
+  botReferralLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: tokens.color.primarySoft,
+    borderRadius: 8,
+    paddingLeft: 10,
+    paddingRight: 6,
+    paddingVertical: 8,
+    marginTop: 4,
+    marginBottom: 8,
+  },
+  botReferralLinkText: {
+    flex: 1,
+    minWidth: 0,
+    color: tokens.color.primary,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  botReferralCopyButton: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   botFooter: {
     backgroundColor: '#fff',
@@ -2784,6 +3853,13 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     paddingVertical: 7,
   },
+  botPasteButton: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -6,
+  },
   botSendButton: {
     width: 48,
     height: 48,
@@ -2800,52 +3876,325 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: 'rgba(15,23,42,0.36)',
   },
+  accountDeleteOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.58)',
+  },
+  accountDeleteScrim: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  accountDeleteScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    padding: 20,
+  },
+  accountDeleteCard: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    padding: 20,
+    ...tokens.shadow.card,
+  },
+  accountDeleteIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    backgroundColor: tokens.color.dangerSoft,
+    marginBottom: 12,
+  },
+  accountDeleteTitle: {
+    color: tokens.color.ink,
+    fontSize: 20,
+    lineHeight: 28,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  accountDeleteDescription: {
+    color: tokens.color.text,
+    fontSize: 14,
+    lineHeight: 21,
+    textAlign: 'center',
+    marginBottom: 18,
+  },
+  accountDeleteError: {
+    color: tokens.color.danger,
+    backgroundColor: tokens.color.dangerSoft,
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 14,
+  },
+  accountDeleteActions: {
+    gap: 10,
+    marginTop: 4,
+  },
   menuScrim: {
     flex: 1,
   },
   menuPanel: {
-    width: '76%',
-    maxWidth: 360,
+    width: '72%',
+    maxWidth: 320,
     backgroundColor: '#fff',
   },
+  menuHeaderSafe: {
+    backgroundColor: tokens.color.primary,
+  },
   menuHeader: {
-    minHeight: 82,
+    minHeight: 56,
     backgroundColor: tokens.color.primary,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 18,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingTop: 0,
+    paddingBottom: 6,
   },
   menuTitle: {
     flex: 1,
     color: '#fff',
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '600',
   },
   menuCloseButton: {
-    width: 43,
-    height: 43,
-    borderRadius: 9,
+    width: 34,
+    height: 34,
+    borderRadius: 8,
     backgroundColor: 'rgba(255,255,255,0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   menuItems: {
-    paddingTop: 28,
-    paddingHorizontal: 28,
-    gap: 30,
+    paddingTop: 8,
+    paddingHorizontal: 18,
+    paddingBottom: 12,
+    gap: 2,
   },
   menuItem: {
-    minHeight: 34,
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 18,
+    gap: 12,
+    paddingVertical: 5,
   },
   menuItemText: {
     color: tokens.color.text,
-    fontSize: 17,
-    lineHeight: 24,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: '600',
+  },
+  landingRoot: {
+    flex: 1,
+    backgroundColor: '#fff7f7',
+  },
+  landingBackground: {
+    flex: 1,
+  },
+  landingBackgroundImage: {
+    transform: [{ translateY: -18 }],
+  },
+  landingSafe: {
+    flex: 1,
+  },
+  landingLogoBlock: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 42,
+  },
+  landingBrandTextBlock: {
+    minWidth: 0,
+  },
+  landingBrandRed: {
+    color: tokens.color.primary,
+    fontSize: 16,
+    lineHeight: 18,
+    fontWeight: '800',
+  },
+  landingBrandDark: {
+    color: tokens.color.ink,
+    fontSize: 16,
+    lineHeight: 18,
+    fontWeight: '800',
+  },
+  landingIntroBrandRed: {
+    fontSize: 20,
+    lineHeight: 23,
+  },
+  landingIntroBrandDark: {
+    fontSize: 20,
+    lineHeight: 23,
+  },
+  landingScroll: {
+    flex: 1,
+  },
+  landingContent: {
+    alignSelf: 'center',
+    justifyContent: 'center',
+  },
+  landingHeroCopy: {
+    alignItems: 'flex-start',
+    marginBottom: 24,
+    marginLeft: 4,
+  },
+  landingTitle: {
+    color: tokens.color.ink,
+    fontSize: 28,
+    lineHeight: 36,
+    fontWeight: '800',
+    textAlign: 'left',
+  },
+  landingTitleRed: {
+    color: tokens.color.primary,
+  },
+  landingSubtitle: {
+    marginTop: 12,
+    color: '#737b88',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '500',
+    textAlign: 'left',
+  },
+  landingAuthCard: {
+    marginTop: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,214,218,0.78)',
+    padding: 16,
+    ...tokens.shadow.card,
+  },
+  landingAuthTitle: {
+    color: tokens.color.ink,
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '800',
+  },
+  landingAuthText: {
+    marginTop: 6,
+    color: '#667085',
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+  landingAuthActions: {
+    marginTop: 14,
+    flexDirection: 'row',
+    gap: 10,
+  },
+  landingAuthActionsCompact: {
+    flexDirection: 'column',
+  },
+  landingPrimaryCta: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 10,
+    backgroundColor: tokens.color.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  landingPrimaryCtaText: {
+    color: '#fff',
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+  },
+  landingSecondaryCta: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: 10,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#ffd2d9',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  landingSecondaryCtaText: {
+    color: tokens.color.primary,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+  },
+  landingBenefits: {
+    marginTop: 14,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.74)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,214,218,0.72)',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingVertical: 13,
+    paddingHorizontal: 10,
+    ...tokens.shadow.soft,
+  },
+  landingBenefitsCompact: {
+    paddingVertical: 10,
+    paddingHorizontal: 9,
+    gap: 7,
+  },
+  landingBenefit: {
+    flex: 1,
+    minWidth: 106,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 4,
+  },
+  landingBenefitCompact: {
+    minWidth: '100%',
+    paddingHorizontal: 2,
+  },
+  landingBenefitIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#fff1f2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  landingBenefitIconCompact: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  landingBenefitCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  landingBenefitTitle: {
+    color: tokens.color.ink,
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '800',
+  },
+  landingBenefitTitleCompact: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  landingBenefitText: {
+    marginTop: 2,
+    color: '#6f7784',
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '600',
+  },
+  landingBenefitTextCompact: {
+    fontSize: 11,
+    lineHeight: 15,
   },
   bootRoot: {
     flex: 1,
@@ -2862,52 +4211,160 @@ const styles = StyleSheet.create({
   },
   authRoot: {
     flex: 1,
-    backgroundColor: tokens.color.subtle,
+    backgroundColor: '#fff8f8',
+  },
+  authBackground: {
+    flex: 1,
+  },
+  authSafe: {
+    flex: 1,
   },
   authScroll: {
+    flex: 1,
+  },
+  authScrollContent: {
     flexGrow: 1,
+    alignSelf: 'center',
     justifyContent: 'center',
-    padding: tokens.space.xl,
   },
   authCard: {
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    borderWidth: 1,
+    borderColor: 'rgba(230,232,239,0.88)',
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 20,
     marginBottom: 0,
+    shadowColor: '#111827',
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 5,
+  },
+  authCardTiny: {
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingTop: 16,
+    paddingBottom: 16,
   },
   authBrand: {
     alignItems: 'center',
-    gap: tokens.space.sm,
-    marginBottom: tokens.space.xl,
+    marginBottom: 34,
+  },
+  authBrandCompact: {
+    marginBottom: 24,
   },
   authTitle: {
     color: tokens.color.ink,
-    fontSize: 24,
-    fontWeight: '600',
+    fontSize: 29,
+    lineHeight: 36,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 20,
+  },
+  authTitleCompact: {
+    fontSize: 25,
+    lineHeight: 31,
+  },
+  authTitleAccent: {
+    color: tokens.color.primary,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: '800',
     textAlign: 'center',
   },
   authSubtitle: {
-    color: tokens.color.muted,
+    maxWidth: 300,
+    color: '#737b88',
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '500',
     textAlign: 'center',
-    lineHeight: 20,
+    marginTop: 16,
   },
   authHint: {
     color: tokens.color.muted,
     lineHeight: 20,
     marginBottom: tokens.space.md,
   },
-  authLinks: {
-    gap: tokens.space.md,
+  authField: {
+    marginBottom: 14,
+  },
+  authFieldLabelRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: tokens.space.lg,
+    gap: 10,
+    marginBottom: 9,
+  },
+  authFieldLabel: {
+    color: tokens.color.ink,
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  authInputShell: {
+    minHeight: 50,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#dfe3eb',
+    backgroundColor: '#fff',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  authInput: {
+    flex: 1,
+    minHeight: 48,
+    color: tokens.color.ink,
+    fontSize: 15,
+    fontWeight: '500',
+    paddingVertical: 0,
+    paddingRight: 8,
+  },
+  authPasswordToggle: {
+    width: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -6,
+  },
+  authForgotLink: {
+    alignSelf: 'flex-end',
+    color: tokens.color.muted,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    marginTop: -4,
+    marginBottom: 18,
+  },
+  authSwitchRow: {
+    alignItems: 'center',
+    marginTop: 18,
+    marginBottom: 18,
+  },
+  authSwitchText: {
+    color: tokens.color.muted,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  authSwitchLink: {
+    color: tokens.color.primary,
+    fontWeight: '600',
   },
   termsBox: {
     flexDirection: 'row',
-    gap: tokens.space.md,
+    gap: 10,
     alignItems: 'flex-start',
-    marginBottom: tokens.space.lg,
+    marginBottom: 16,
   },
   checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 7,
     borderWidth: 1,
     borderColor: tokens.color.border,
     alignItems: 'center',
@@ -3350,6 +4807,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: tokens.space.md,
     paddingHorizontal: tokens.space.md,
+  },
+  websiteTopSafeArea: {
+    flex: 0,
+    backgroundColor: tokens.color.primary,
+  },
+  websiteHeader: {
+    minHeight: 58,
+    backgroundColor: tokens.color.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.space.md,
+    paddingHorizontal: tokens.space.sm,
+  },
+  websiteHeaderIcon: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+    borderWidth: 0,
   },
   policyTitle: {
     flex: 1,

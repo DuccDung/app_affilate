@@ -10,14 +10,20 @@ import {
   View,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { tokens, statusColors } from './design';
+import { tokens, statusColors, statusLabels } from './design';
 
-const BOT_LOGO = require('../assets/bot-logo.png');
+const BOT_LOGO = require('../assets/brand-logo.png');
 
 export function BrandMark({ size = 44 }) {
+  const imageSize = Math.round(size * 0.8);
+
   return (
     <View style={[styles.brandMark, { width: size, height: size, borderRadius: size / 2 }]}>
-      <Image source={BOT_LOGO} style={{ width: size, height: size, borderRadius: size / 2 }} />
+      <Image
+        source={BOT_LOGO}
+        resizeMode="contain"
+        style={{ width: imageSize, height: imageSize, borderRadius: imageSize / 2 }}
+      />
     </View>
   );
 }
@@ -151,12 +157,13 @@ export function StatRow({ label, value, accent = false }) {
   );
 }
 
-export function Badge({ value }) {
+export function Badge({ value, label: labelOverride }) {
   const key = String(value || 'default').toLowerCase();
   const [backgroundColor, color] = statusColors[key] || statusColors.default;
+  const label = labelOverride || statusLabels[key] || value || statusLabels.pending;
   return (
     <View style={[styles.badge, { backgroundColor }]}>
-      <Text style={[styles.badgeText, { color }]}>{value || 'pending'}</Text>
+      <Text style={[styles.badgeText, { color }]}>{label}</Text>
     </View>
   );
 }
@@ -258,6 +265,8 @@ const styles = StyleSheet.create({
     borderColor: '#fff',
     backgroundColor: tokens.color.panel,
     overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   button: {
     minHeight: 44,

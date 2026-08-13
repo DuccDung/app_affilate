@@ -87,10 +87,10 @@ export const api = {
     delete: (token, body) => post('/account/delete', body, token),
   },
 
-  withdrawals: {
-    list: (token, query) => get('/withdrawals', query, token),
-    create: (token, body) => post('/withdrawals', body, token),
-    sendOtp: (token) => post('/withdrawals/otp', {}, token),
+  gifts: {
+    list: (token, query) => get('/gifts', query, token),
+    redemptions: (token, query) => get('/gifts/redemptions', query, token),
+    redeem: (token, giftId) => post('/gifts/redeem', { gift_id: giftId }, token),
   },
 
   orders: {
@@ -114,7 +114,7 @@ export const api = {
     get: (token, query) => get('/referrals', query, token),
   },
 
-  balanceLogs: {
+  pointLogs: {
     list: (token, query) => get('/balance-logs', query, token),
   },
 

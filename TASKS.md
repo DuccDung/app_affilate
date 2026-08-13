@@ -1,6 +1,6 @@
-# Task triển khai API Hoàn Tiền Mua Hàng
+# Task triển khai API Điểm Thưởng Mua Hàng
 
-Mục tiêu: tích hợp đầy đủ API trong `openapi_docs_hoantienmuahang(2).html`, nâng cấp app Expo thành hệ thống mobile chuyên nghiệp, có WebView chính sách/điều khoản phục vụ App Store.
+Mục tiêu: cung cấp ứng dụng tích điểm mua sắm và đổi quà, không rút hoặc quy đổi điểm thành tiền mặt; có WebView chính sách/điều khoản phục vụ App Store.
 
 ## 0. Chuẩn bị
 
@@ -15,7 +15,7 @@ Mục tiêu: tích hợp đầy đủ API trong `openapi_docs_hoantienmuahang(2)
 
 - [x] Tách API endpoint map/service theo nhóm chức năng.
 - [x] Chuẩn hóa `apiRequest`: method, body, query, Bearer token, response parse, lỗi chuẩn API.
-- [x] Chuẩn hóa helpers đọc `data`, `items`, `pagination`, tiền tệ, ngày giờ, trạng thái.
+- [x] Chuẩn hóa helpers đọc `data`, `items`, `pagination`, điểm thưởng, ngày giờ, trạng thái.
 - [x] Lưu và khôi phục session bằng SecureStore.
 - [x] Tự logout/clear session khi API trả `401`.
 - [x] Có trạng thái restore session khi mở app.
@@ -42,15 +42,16 @@ Mục tiêu: tích hợp đầy đủ API trong `openapi_docs_hoantienmuahang(2)
 ## 4. Chức năng chính
 
 - [x] Config khởi động `/config`.
-- [x] Tạo link hoàn tiền `/cashback/link`.
-- [x] Tài khoản và ví `/account`.
+- [x] Tạo link mua sắm tích điểm `/cashback/link`.
+- [x] Tài khoản và tổng điểm `/account`.
 - [x] Cập nhật hồ sơ `/account/profile`.
 - [x] Đổi mật khẩu `/account/password`.
 - [x] Xóa tài khoản `/account/delete`.
 - [x] Đơn hàng `/orders` với filter/search/pagination.
-- [x] Lịch sử rút tiền `GET /withdrawals`.
-- [x] Tạo lệnh rút tiền `POST /withdrawals`.
-- [x] Gửi OTP rút tiền `/withdrawals/otp`.
+- [x] Danh mục quà `GET /gifts`.
+- [x] Đổi quà `POST /gifts/redeem`.
+- [x] Lịch sử đổi quà `GET /gifts/redemptions`.
+- [x] Loại bỏ toàn bộ luồng rút tiền, ngân hàng và ví điện tử khỏi ứng dụng.
 - [x] Thông báo `/notifications`.
 - [x] Đếm chưa đọc `/notifications/unread-count`.
 - [x] Đánh dấu đã đọc `/notifications/{id}/read`.
@@ -62,7 +63,7 @@ Mục tiêu: tích hợp đầy đủ API trong `openapi_docs_hoantienmuahang(2)
 ## 5. API mở rộng
 
 - [x] Giới thiệu F1/F2 `/referrals`.
-- [x] Biến động số dư `/balance-logs`.
+- [x] Lịch sử điểm `/balance-logs`.
 - [x] Nhật ký hoạt động `/logs`.
 - [x] Thiết bị push `/devices`.
 - [x] Đăng ký push token `/devices/register`.
@@ -82,6 +83,8 @@ Mục tiêu: tích hợp đầy đủ API trong `openapi_docs_hoantienmuahang(2)
 - [x] Link chính sách bấm được từ màn đăng ký.
 - [x] Có fallback khi trang chính sách lỗi hoặc rỗng.
 - [x] Có luồng xóa tài khoản để đáp ứng yêu cầu App Store.
+- [x] Đăng ký không yêu cầu họ tên hoặc số điện thoại.
+- [x] Điểm được mô tả rõ là không thể rút, chuyển nhượng hoặc quy đổi thành tiền mặt.
 
 ## 7. QA và release
 

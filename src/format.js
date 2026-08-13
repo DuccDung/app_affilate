@@ -9,7 +9,8 @@ export function readItems(payload) {
   if (Array.isArray(data.data)) return data.data;
   if (Array.isArray(data.orders)) return data.orders;
   if (Array.isArray(data.notifications)) return data.notifications;
-  if (Array.isArray(data.withdrawals)) return data.withdrawals;
+  if (Array.isArray(data.gifts)) return data.gifts;
+  if (Array.isArray(data.redemptions)) return data.redemptions;
   if (Array.isArray(data.tasks)) return data.tasks;
   if (Array.isArray(data.f1_members)) return data.f1_members;
   if (Array.isArray(data.sessions)) return data.sessions;
@@ -29,9 +30,9 @@ export function compact(value, fallback = 'Chưa cập nhật') {
   return String(value);
 }
 
-export function money(value) {
+export function points(value) {
   const number = Number(value || 0);
-  return `${new Intl.NumberFormat('vi-VN').format(number)} VND`;
+  return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(number)} điểm`;
 }
 
 export function percent(value) {
@@ -52,14 +53,6 @@ export function dateTime(value) {
   }).format(date);
 }
 
-export function normalizePhone(phone = '') {
-  return phone.trim().replace(/[\s().-]/g, '');
-}
-
-export function isValidPhone(phone) {
-  return /^\+?\d{9,15}$/.test(normalizePhone(phone));
-}
-
 export function isHttpUrl(text = '') {
   return /^https?:\/\//i.test(text.trim());
 }
@@ -71,4 +64,3 @@ export function safeJson(value, fallback = '') {
     return fallback;
   }
 }
-
